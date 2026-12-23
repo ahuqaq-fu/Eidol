@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "skydive-local"
+version = "0.1.0"
+description = "Cross-platform desktop live control assistant (Skydive alternative), Windows-first via PAL."
+requires-python = ">=3.11"
+dependencies = [
+    "PyQt6>=6.6.0",
+    "mss>=9.0.1",
+    "Pillow>=10.0.0",
+    "numpy>=1.26.0",
+    "sounddevice>=0.4.6",
+    "pynput>=1.7.6",
+    "google-genai>=3.2.0",
+    "httpx>=0.27.0",
+    "openai>=1.30.0",
+    "keyring>=25.0.0",
+]
+
+[project.optional-dependencies]
+windows = [
+    "uiautomation>=2.0.19; sys_platform == 'win32'",
+]
+linux = [
+    "python-xlib>=0.33; sys_platform == 'linux'",
+    "evdev>=1.7.0; sys_platform == 'linux'",
+]
+macos = [
+    "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'",
+]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

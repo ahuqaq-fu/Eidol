@@ -1,0 +1,85 @@
+"""Gemini 3 / 3.1 multimodal stepped adapter (supports screenshot + native voice WAV)."""
+
+from __future__ import annotations
+
+from google import genai
+from google.genai import types
+
+from skydive.adapters.base import SYSTEM_PROMPT, StepModelAdapter
+from skydive.core.protocol import ActionPlan, parse_action_payload
+from skydive.core.safety import estimate_cost_usd
+from skydive.pal.interfaces import FrameData, UIElement
+
+
+class GeminiFlashAdapter(StepModelAdapter):
+    """High-speed multimodal adapter supporting Gemini 3 Flash / 3.1 Flash Lite / Gemini 4."""
+
+    provider_name = "gemini_flash"
+
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str = "gemini-3-flash-preview",
+        api_version: str = "v1beta",
+        provider_name: str = "gemini_flash",
+    ) -> None:
+        if not api_key:
+            raise ValueError("未配置 GEMINI_API_KEY，请先在控制台“密钥设置”中加密保存。")
+        self.provider_name = provider_name
+        self.model_name = model or "gemini-3-flash-preview"
+        http_opts = types.HttpOptions(api_version=api_version) if api_version else None
+        self._client = genai.Client(api_key=api_key, http_options=http_opts)
+
+    async def next_plan(
+        self,
+        *,
+        instruction: str,
+        frame: FrameData,
+        mode: str,
+        history: list[str],
+        ui_elements: list[UIElement] | None = None,
+        audio_wav: bytes | None = None,
+    ) -> ActionPlan:
+        context_lines = [
+            f"用户指令: {instruction or '(请直接听取附带的用户语音指令并执行)'}",
+            f"运行模式: {'教学指引(画框为主)' if mode == 'guide' else '自动操控(直接执行)'}",
+        ]
+        if history:
+            context_lines.append("已执行历史:\n" + "\n".join(history[-8:]))
+        if ui_elements:
+            hints = [
+                f"- {el.control_type}:{el.name} box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
+                for el in ui_elements[:30]
+            ]
+            context_lines.append("可见控件参考:\n" + "\n".join(hints))
+
+        parts: list = [types.Part.from_bytes(data=frame.jpeg_bytes, mime_type="image/jpeg")]
+        if audio_wav:
+            parts.append(types.Part.from_bytes(data=audio_wav, mime_type="audio/wav"))
+        parts.append("\n\n".join(context_lines))
+
+        response = await self._client.aio.models.generate_content(
+            model=self.model_name,
+            contents=parts,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_PROMPT,
+                response_mime_type="application/json",
+                temperature=0.1,
+            ),
+        )
+
+        raw_text = response.text or ""
+        plan = parse_action_payload(raw_text)
+
+        usage = getattr(response, "usage_metadata", None)
+        if usage is not None:
+            plan.input_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
+            plan.output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
+            plan.estimated_cost_usd = estimate_cost_usd(
+                self.provider_name,
+                self.model_name,
+                plan.input_tokens,
+                plan.output_tokens,
+            )
+        return plan

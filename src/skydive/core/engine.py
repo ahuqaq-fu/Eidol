@@ -1,0 +1,402 @@
+"""Cross-platform async stepped execution engine.
+
+Orchestrates:
+  instruction -> privacy check -> capture (with frame diff) -> model route
+  -> up to max_retries recovery -> high-risk confirmation -> mode-separated execution
+  (guide: overlay box only; auto: direct input injection without overlay)
+  -> budget/step fuse + emergency stop + text-only operational logging.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import subprocess
+import sys
+import time
+import webbrowser
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from skydive.adapters.base import StepModelAdapter
+from skydive.core.config import AppConfig
+from skydive.core.coords import NormBox
+from skydive.core.protocol import Action, ActionType, ProtocolError, RunMode, classify_action_risk
+from skydive.core.safety import ActionLogger, BudgetSnapshot, TaskBudgetTracker
+from skydive.pal.interfaces import (
+    AccessibilityTree,
+    EmergencyStopHook,
+    InputExecutor,
+    ScreenCapturer,
+    TransparentOverlay,
+)
+
+HighRiskConfirmFn = Callable[[Action, list[str]], bool]
+StatusCallback = Callable[[str, BudgetSnapshot], None]
+
+
+_APP_SHORTCUTS: dict[str, list[str]] = {
+    "记事本": ["notepad.exe"],
+    "notepad": ["notepad.exe"],
+    "计算器": ["calc.exe"],
+    "calc": ["calc.exe"],
+    "画图": ["mspaint.exe"],
+    "资源管理器": ["explorer.exe"],
+    "文件管理器": ["explorer.exe"],
+    "终端": ["wt.exe"],
+    "cmd": ["cmd.exe"],
+    "powershell": ["powershell.exe"],
+    "edge": ["msedge.exe"],
+    "chrome": ["chrome.exe"],
+}
+
+
+_APP_ALIASES: dict[str, list[str]] = {
+    "b站": ["哔哩哔哩", "bilibili"],
+    "bilibili": ["哔哩哔哩", "bilibili"],
+    "哔哩哔哩": ["哔哩哔哩", "bilibili"],
+    "微信": ["微信", "wechat"],
+    "wechat": ["微信", "wechat"],
+    "qq": ["qq", "腾讯qq"],
+    "抖音": ["抖音", "douyin"],
+    "网易云": ["网易云音乐", "cloudmusic"],
+    "浏览器": ["edge", "chrome", "microsoft edge", "google chrome"],
+}
+
+
+def find_windows_app_shortcut(app_name: str) -> Path | None:
+    """Discover an installed Windows app shortcut (.lnk) matching app_name (excluding uninstallers)."""
+    if sys.platform != "win32":
+        return None
+    cleaned = app_name.strip().lower()
+    for suffix in ("客户端", "软件", "应用", "程序", "app"):
+        if cleaned.endswith(suffix) and len(cleaned) > len(suffix):
+            cleaned = cleaned[: -len(suffix)].strip()
+    if not cleaned:
+        return None
+
+    keywords = [cleaned]
+    for alias, targets in _APP_ALIASES.items():
+        if alias in cleaned or cleaned in alias:
+            for t in targets:
+                if t not in keywords:
+                    keywords.append(t)
+
+    search_dirs = [
+        Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / r"Microsoft\Windows\Start Menu\Programs",
+        Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs",
+        Path(os.environ.get("USERPROFILE", "")) / "Desktop",
+        Path(os.environ.get("PUBLIC", r"C:\Users\Public")) / "Desktop",
+    ]
+    exact_match: Path | None = None
+    partial_match: Path | None = None
+
+    for root in search_dirs:
+        if not root.exists():
+            continue
+        for lnk in root.rglob("*.lnk"):
+            stem = lnk.stem.lower()
+            if any(bad in stem for bad in ("卸载", "uninstall", "remove", "修复", "repair")):
+                continue
+            for kw in keywords:
+                if stem == kw:
+                    return lnk
+                if kw in stem and partial_match is None:
+                    partial_match = lnk
+    return exact_match or partial_match
+
+
+@dataclass(slots=True)
+class RunResult:
+    status: str  # "done" | "stopped" | "fused" | "privacy_blocked" | "ask_user" | "error"
+    message: str
+    budget: BudgetSnapshot
+
+
+class SteppedEngine:
+    """Platform-independent stepped control loop backed by PAL drivers."""
+
+    def __init__(
+        self,
+        *,
+        cfg: AppConfig,
+        capturer: ScreenCapturer,
+        executor: InputExecutor,
+        overlay: TransparentOverlay | None,
+        stop_hook: EmergencyStopHook | None,
+        adapter: StepModelAdapter,
+        accessibility: AccessibilityTree | None = None,
+        confirm_high_risk: HighRiskConfirmFn | None = None,
+        on_status: StatusCallback | None = None,
+        base_dir: Path | None = None,
+    ) -> None:
+        self.cfg = cfg
+        self.capturer = capturer
+        self.executor = executor
+        self.overlay = overlay
+        self.stop_hook = stop_hook
+        self.adapter = adapter
+        self.accessibility = accessibility
+        self.confirm_high_risk = confirm_high_risk
+        self.on_status = on_status
+        self.logger = ActionLogger(cfg.logging, base_dir or Path.cwd())
+
+        self._stop_reason: str | None = None
+        self._stop_event = asyncio.Event()
+
+    def request_stop(self, reason: str = "manual_stop") -> None:
+        if not self._stop_reason:
+            self._stop_reason = reason
+        self._stop_event.set()
+
+    def _emit_status(self, text: str, tracker: TaskBudgetTracker) -> None:
+        if self.on_status is not None:
+            self.on_status(text, tracker.snapshot)
+
+    def _check_privacy(self) -> tuple[bool, str]:
+        blacklist = self.cfg.safety.privacy_app_blacklist
+        if not blacklist:
+            return False, ""
+        fg = self.capturer.get_foreground_app_name().lower()
+        if not fg:
+            return False, ""
+        for item in blacklist:
+            token = item.strip().lower()
+            if token and token in fg:
+                return True, fg
+        return False, fg
+
+    def _execute_single_action(self, action: Action, mode: RunMode) -> str:
+        # Mode separation: guide mode draws overlay hints; auto mode executes directly without overlay.
+        if mode == RunMode.GUIDE:
+            if self.overlay is not None:
+                box = action.box
+                if box is None and action.x is not None and action.y is not None:
+                    box = NormBox(action.x - 20, action.y - 20, action.x + 20, action.y + 20).normalized()
+                if box is not None:
+                    label = action.reason or action.text or action.type.value
+                    self.overlay.show_hint(box, label, duration_ms=max(1500, action.duration_ms))
+            return f"[指引] {action.type.value}: {action.reason or action.text}"
+
+        t = action.type
+        if t == ActionType.CLICK and action.x is not None and action.y is not None:
+            self.executor.click(action.x, action.y, button="left", clicks=1)
+        elif t == ActionType.DOUBLE_CLICK and action.x is not None and action.y is not None:
+            self.executor.click(action.x, action.y, button="left", clicks=2)
+        elif t == ActionType.RIGHT_CLICK and action.x is not None and action.y is not None:
+            self.executor.click(action.x, action.y, button="right", clicks=1)
+        elif t == ActionType.MOVE and action.x is not None and action.y is not None:
+            self.executor.move_to(action.x, action.y)
+        elif (
+            t == ActionType.DRAG
+            and action.x is not None
+            and action.y is not None
+            and action.end_x is not None
+            and action.end_y is not None
+        ):
+            self.executor.drag(
+                action.x,
+                action.y,
+                action.end_x,
+                action.end_y,
+                duration_ms=action.duration_ms or 250,
+            )
+        elif t == ActionType.SCROLL and action.x is not None and action.y is not None:
+            self.executor.scroll(action.x, action.y, action.scroll_delta or -3)
+        elif t == ActionType.TYPE_TEXT:
+            self.executor.type_text(action.text)
+        elif t == ActionType.HOTKEY:
+            self.executor.hotkey(action.keys)
+        elif t == ActionType.WAIT:
+            time.sleep(max(0.05, (action.duration_ms or 500) / 1000.0))
+        elif t == ActionType.HIGHLIGHT:
+            if self.overlay is not None and action.box is not None:
+                self.overlay.show_hint(action.box, action.reason or action.text, duration_ms=1500)
+        elif t == ActionType.OPEN_URL:
+            url = (action.url or action.text).strip()
+            if not url:
+                raise ValueError("open_url 缺少 url")
+            if not url.startswith(("http://", "https://")):
+                url = "https://" + url
+            webbrowser.open(url)
+            time.sleep(0.8)
+            return f"[直达网页] {url}"
+        elif t == ActionType.OPEN_APP:
+            raw = (action.app_name or action.text).strip()
+            if not raw:
+                raise ValueError("open_app 缺少 app_name")
+            cleaned_key = raw.lower()
+            for suffix in ("客户端", "软件", "应用", "程序"):
+                if cleaned_key.endswith(suffix) and len(cleaned_key) > len(suffix):
+                    cleaned_key = cleaned_key[: -len(suffix)].strip()
+            cmd = _APP_SHORTCUTS.get(cleaned_key)
+            if cmd:
+                subprocess.Popen(cmd)
+            else:
+                shortcut = find_windows_app_shortcut(raw)
+                if shortcut is not None:
+                    os.startfile(str(shortcut))  # type: ignore[attr-defined]
+                    time.sleep(1.0)
+                    return f"[启动本机软件] {shortcut.stem}"
+                if sys.platform == "win32":
+                    os.startfile(raw)  # type: ignore[attr-defined]
+                else:
+                    subprocess.Popen([raw])
+            time.sleep(0.8)
+            return f"[启动软件] {raw}"
+        else:
+            raise ValueError(f"动作参数不完整或不支持执行: {action.to_dict()}")
+        return f"[执行] {action.type.value}: {action.reason or action.text or action.keys}"
+
+    async def run(self, instruction: str, *, audio_wav: bytes | None = None) -> RunResult:
+        self._stop_reason = None
+        self._stop_event.clear()
+        tracker = TaskBudgetTracker(self.cfg.limits)
+        mode = RunMode(self.cfg.mode) if self.cfg.mode in ("auto", "guide") else RunMode.AUTO
+        history: list[str] = []
+        opened_targets: set[str] = set()
+        consecutive_errors = 0
+
+        loop = asyncio.get_running_loop()
+        if self.stop_hook is not None:
+            self.stop_hook.start(lambda reason: loop.call_soon_threadsafe(self.request_stop, reason))
+
+        self.logger.log_event("task_start", instruction=instruction, mode=mode.value, provider=self.adapter.provider_name)
+        self._emit_status("任务启动", tracker)
+
+        try:
+            while True:
+                if self._stop_event.is_set():
+                    msg = f"已急停 ({self._stop_reason})"
+                    self.logger.log_event("task_stopped", reason=self._stop_reason)
+                    self._emit_status(msg, tracker)
+                    return RunResult("stopped", msg, tracker.snapshot)
+
+                fused = tracker.check_fused()
+                if fused:
+                    self.logger.log_event("task_fused", reason=fused)
+                    self._emit_status(fused, tracker)
+                    return RunResult("fused", fused, tracker.snapshot)
+
+                blocked, fg_app = self._check_privacy()
+                if blocked:
+                    msg = f"隐私保护已暂停上传截图：检测到黑名单窗口 ({fg_app})"
+                    self.logger.log_event("privacy_blocked", foreground=fg_app)
+                    self._emit_status(msg, tracker)
+                    return RunResult("privacy_blocked", msg, tracker.snapshot)
+
+                step_t0 = time.perf_counter()
+                frame = self.capturer.capture()
+                self.logger.maybe_save_debug_screenshot(frame.jpeg_bytes, f"step{tracker.snapshot.steps + 1}")
+
+                ui_elements = None
+                if self.accessibility is not None and self.accessibility.is_available():
+                    ui_elements = self.accessibility.query_visible(max_items=40)
+
+                try:
+                    plan = await self.adapter.next_plan(
+                        instruction=instruction,
+                        frame=frame,
+                        mode=mode.value,
+                        history=history,
+                        ui_elements=ui_elements,
+                        audio_wav=audio_wav if tracker.snapshot.steps == 0 else None,
+                    )
+                    consecutive_errors = 0
+                except (ProtocolError, Exception) as exc:
+                    consecutive_errors += 1
+                    self.logger.log_event("step_error", attempt=consecutive_errors, error=str(exc))
+                    if consecutive_errors > self.cfg.limits.max_retries:
+                        msg = f"连续异常超过最大重试次数 ({self.cfg.limits.max_retries})：{exc}"
+                        self._emit_status(msg, tracker)
+                        return RunResult("error", msg, tracker.snapshot)
+                    self._emit_status(f"模型返回异常，重试 {consecutive_errors}/{self.cfg.limits.max_retries}", tracker)
+                    await asyncio.sleep(0.2)
+                    continue
+
+                tracker.record_usage(
+                    step_inc=1,
+                    input_tokens=plan.input_tokens,
+                    output_tokens=plan.output_tokens,
+                    cost_usd=plan.estimated_cost_usd,
+                )
+
+                for action in plan.actions:
+                    if self._stop_event.is_set():
+                        msg = f"已急停 ({self._stop_reason})"
+                        self.logger.log_event("task_stopped", reason=self._stop_reason)
+                        return RunResult("stopped", msg, tracker.snapshot)
+
+                    if action.type == ActionType.DONE:
+                        msg = action.text or plan.thought or "任务已完成"
+                        self.logger.log_event("task_done", message=msg, steps=tracker.snapshot.steps, cost_usd=tracker.snapshot.cost_usd)
+                        self._emit_status(f"完成：{msg}", tracker)
+                        return RunResult("done", msg, tracker.snapshot)
+
+                    if action.type == ActionType.ASK_USER:
+                        msg = action.text or action.reason or "需要人工协助"
+                        self.logger.log_event("ask_user", message=msg)
+                        self._emit_status(f"待人工确认：{msg}", tracker)
+                        return RunResult("ask_user", msg, tracker.snapshot)
+
+                    risk_reasons = classify_action_risk(
+                        action,
+                        self.cfg.safety.high_risk_hotkeys,
+                        self.cfg.safety.high_risk_command_keywords,
+                    )
+                    if risk_reasons and mode == RunMode.AUTO:
+                        allowed = False
+                        if self.confirm_high_risk is not None:
+                            allowed = bool(self.confirm_high_risk(action, risk_reasons))
+                        self.logger.log_event(
+                            "high_risk_check",
+                            action=action.to_dict(),
+                            reasons=risk_reasons,
+                            allowed=allowed,
+                        )
+                        if not allowed:
+                            history.append(f"[已拦截高危动作] {action.type.value} ({'; '.join(risk_reasons)})")
+                            self._emit_status("已跳过高危动作", tracker)
+                            continue
+
+                    if action.type in (ActionType.OPEN_URL, ActionType.OPEN_APP):
+                        target_key = f"{action.type.value}:{(action.url or action.app_name or action.text).strip().lower()}"
+                        if target_key in opened_targets:
+                            history.append(f"[已跳过重复打开] {target_key}")
+                            continue
+                        opened_targets.add(target_key)
+
+                    try:
+                        summary = self._execute_single_action(action, mode)
+                    except Exception as exc:
+                        consecutive_errors += 1
+                        self.logger.log_event("exec_error", action=action.to_dict(), error=str(exc))
+                        if consecutive_errors > self.cfg.limits.max_retries:
+                            msg = f"动作执行连续失败超过上限 ({self.cfg.limits.max_retries})：{exc}"
+                            self._emit_status(msg, tracker)
+                            return RunResult("error", msg, tracker.snapshot)
+                        continue
+
+                    elapsed_ms = round((time.perf_counter() - step_t0) * 1000, 1)
+                    history.append(summary)
+                    self.logger.log_event(
+                        "action_executed",
+                        mode=mode.value,
+                        action=action.to_dict(),
+                        elapsed_ms=elapsed_ms,
+                        steps=tracker.snapshot.steps,
+                        cost_usd=round(tracker.snapshot.cost_usd, 6),
+                    )
+                    self._emit_status(summary, tracker)
+
+                if mode == RunMode.GUIDE:
+                    # Guide mode shows hint once per turn and waits for next user instruction.
+                    return RunResult("done", "已在屏幕上标注指引区域", tracker.snapshot)
+
+                await asyncio.sleep(0.25)
+        finally:
+            if self.stop_hook is not None:
+                self.stop_hook.stop()
+            if self.overlay is not None and mode == RunMode.AUTO:
+                self.overlay.clear()

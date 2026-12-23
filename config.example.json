@@ -1,0 +1,94 @@
+{
+  "mode": "auto",
+  "active_provider": "gemini_flash",
+  "providers": {
+    "gemini_flash": {
+      "model": "gemini-3-flash-preview",
+      "api_version": "v1beta",
+      "secret_name": "GEMINI_API_KEY",
+      "base_url": ""
+    },
+    "gemini_lite": {
+      "model": "gemini-3.1-flash-lite-preview",
+      "api_version": "v1beta",
+      "secret_name": "GEMINI_API_KEY",
+      "base_url": ""
+    },
+    "cli_agy": {
+      "model": "",
+      "api_version": "",
+      "secret_name": "",
+      "base_url": ""
+    },
+    "cli_gemini": {
+      "model": "",
+      "api_version": "",
+      "secret_name": "",
+      "base_url": ""
+    },
+    "openai_compat": {
+      "model": "qwen-vl-max",
+      "api_version": "",
+      "secret_name": "OPENAI_COMPAT_API_KEY",
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    },
+    "ollama": {
+      "model": "qwen2.5vl:7b",
+      "api_version": "",
+      "secret_name": "",
+      "base_url": "http://127.0.0.1:11434/v1"
+    }
+  },
+  "limits": {
+    "max_steps_per_task": 30,
+    "max_cost_usd_per_task": 0.5,
+    "idle_disconnect_seconds": 60,
+    "max_retries": 2
+  },
+  "capture": {
+    "coordinate_scope": "virtual_desktop",
+    "frame_diff_threshold": 0.015,
+    "jpeg_quality": 75,
+    "max_long_edge": 1600
+  },
+  "voice": {
+    "trigger_mode": "vad",
+    "sample_rate": 16000,
+    "mute_while_acting": true,
+    "mic_gain": 2.0,
+    "vad_rms_threshold": 320.0
+  },
+  "safety": {
+    "high_risk_hotkeys": [
+      "win+r",
+      "shift+delete",
+      "alt+f4",
+      "ctrl+alt+delete",
+      "ctrl+shift+esc"
+    ],
+    "high_risk_command_keywords": [
+      "rm -rf",
+      "del /f",
+      "rd /s",
+      "format ",
+      "reg delete",
+      "diskpart",
+      "shutdown",
+      "powershell -enc"
+    ],
+    "privacy_app_blacklist": [
+      "keepass",
+      "1password",
+      "bitwarden",
+      "lastpass"
+    ],
+    "double_esc_window_ms": 500,
+    "stop_on_human_mouse_button_or_wheel": false
+  },
+  "logging": {
+    "save_text_log": true,
+    "log_dir": "logs",
+    "debug_save_screenshots": false,
+    "debug_screenshot_dir": "debug_shots"
+  }
+}
