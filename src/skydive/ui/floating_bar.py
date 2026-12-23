@@ -28,8 +28,10 @@ from PyQt6.QtCore import (
 from PyQt6.QtGui import (
     QBrush,
     QColor,
+    QConicalGradient,
     QCursor,
     QFont,
+    QLinearGradient,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -212,176 +214,212 @@ class _MascotOrbWidget(QWidget):
         is_speaking = now < self._speaking_until
         cx, cy = 38.0, 38.0
 
-        # Theme accent by state
+        # Aurora mesh palette matching the flagship swoop-wing app icon
         if self._error_flash > 0.15:
-            accent = QColor("#f87171")
+            accent = QColor("#fb7185")
         elif self._active:
-            accent = QColor("#818cf8")
+            accent = QColor("#c084fc")
         elif self._listening:
-            accent = QColor("#10b981")
+            accent = QColor("#2dd4bf")
         else:
             accent = QColor("#38bdf8")
 
-        # Gentle bobbing (lively rhythm nod while listening/speaking)
+        # Gentle floating bobbing (lively rhythm nod while listening/speaking)
         if is_speaking and self._listening:
             bob_y = math.sin(self._phase * 1.9) * (2.0 + self._level * 2.0)
         else:
             bob_y = math.sin(self._phase) * (1.8 if self._sleeping else 1.2)
         bob_x = math.sin(now * 45.0) * 2.5 * self._error_flash if self._error_flash > 0.15 else 0.0
 
-        # Outer aura ring
+        # Soft multi-color aurora aura behind mascot
         pulse = 0.5 + 0.5 * math.sin(self._phase * 1.4)
-        base_r = 24.5 + (2.4 * max(self._level, pulse * 0.55) if (self._active or self._listening) else 0.7 * pulse)
+        base_r = 23.5 + (2.2 * max(self._level, pulse * 0.55) if (self._active or self._listening) else 0.6 * pulse)
+        aura = QRadialGradient(QPointF(cx + bob_x + 4.0, cy + bob_y - 4.0), 31.0)
+        aura.setColorAt(0.0, QColor(45, 212, 191, 88 if (self._active or self._listening) else 48))
+        aura.setColorAt(0.5, QColor(251, 146, 60, 42 if (self._active or self._listening) else 22))
+        aura.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(aura))
+        p.drawEllipse(QPointF(cx + bob_x, cy + bob_y), 31.0, 31.0)
+
         if self._listening:
-            # Side headset soundwave arcs (( ))
             wave_alpha = int(130 + 110 * max(self._level, 0.35 if is_speaking else 0.15))
-            wave_pen = QPen(QColor(accent.red(), accent.green(), accent.blue(), min(255, wave_alpha)), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            wave_pen = QPen(QColor(45, 212, 191, min(255, wave_alpha)), 1.7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             p.setPen(wave_pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
-            for idx, spread in enumerate((28.0, 32.5)):
+            for idx, spread in enumerate((28.5, 33.0)):
                 if idx == 1 and not is_speaking and self._level < 0.12:
                     continue
                 dyn = spread + (2.0 * math.sin(self._phase * 2.0 - idx))
-                rect = QRectF(cx + bob_x - dyn, cy + bob_y - dyn * 0.72, dyn * 2, dyn * 1.44)
-                p.drawArc(rect, 150 * 16, 60 * 16)   # Left soundwave
-                p.drawArc(rect, -30 * 16, 60 * 16)   # Right soundwave
-
-        p.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 180 if (self._active or self._listening or self._hover_near > 0.2) else 95), 2.0))
-        p.setBrush(QColor(accent.red(), accent.green(), accent.blue(), 22))
-        p.drawEllipse(QPointF(cx + bob_x, cy + bob_y), base_r, base_r)
+                rect = QRectF(cx + bob_x - dyn, cy + bob_y - dyn * 0.70, dyn * 2, dyn * 1.40)
+                p.drawArc(rect, 152 * 16, 56 * 16)
+                p.drawArc(rect, -28 * 16, 56 * 16)
 
         if self._active:
-            arc_pen = QPen(QColor("#38bdf8"), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
-            p.setPen(arc_pen)
+            # Spinning aurora-gradient halo ring while executing
+            conic = QConicalGradient(QPointF(cx + bob_x, cy + bob_y), -self._spin_angle)
+            conic.setColorAt(0.0, QColor("#38bdf8"))
+            conic.setColorAt(0.30, QColor("#2dd4bf"))
+            conic.setColorAt(0.60, QColor("#fb923c"))
+            conic.setColorAt(0.85, QColor("#c084fc"))
+            conic.setColorAt(1.0, QColor("#38bdf8"))
+            p.setPen(QPen(QBrush(conic), 2.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             p.setBrush(Qt.BrushStyle.NoBrush)
-            arc_rect = QRectF(cx + bob_x - base_r, cy + bob_y - base_r, base_r * 2, base_r * 2)
-            p.drawArc(arc_rect, int(-self._spin_angle * 16), 95 * 16)
+            p.drawEllipse(QPointF(cx + bob_x, cy + bob_y), base_r, base_r)
 
-        # Physics transform for mascot body
+        # Physics transform for mascot body + aurora swoop wings
         p.save()
         p.translate(cx + bob_x, cy + bob_y)
         rhythm_tilt = math.sin(self._phase * 1.2) * 4.5 if (is_speaking and self._listening and not self._dragging) else 0.0
         p.rotate(self._tilt + rhythm_tilt)
         p.scale(self._squash_x, self._squash_y)
 
-        # Cute mini antenna
-        p.setPen(QPen(QColor(accent.red(), accent.green(), accent.blue(), 210), 1.8, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        p.drawLine(QPointF(0.0, -21.0), QPointF(0.0, -25.0))
+        # Flutter angle for the iconic side aurora wings
+        flap = math.sin(self._phase * (2.6 if (is_speaking or self._active) else 1.0)) * (10.0 if (is_speaking or self._active) else 3.5)
+
+        # Left swooping aurora wing (blue -> mint -> violet)
+        p.save()
+        p.translate(-18.5, 0.0)
+        p.rotate(-flap)
+        lw = QPainterPath()
+        lw.moveTo(2.0, -7.0)
+        lw.cubicTo(-9.0, -14.0, -15.5, -8.5, -11.0, 0.5)
+        lw.cubicTo(-13.5, 7.0, -7.0, 12.5, 2.0, 6.5)
+        lw.closeSubpath()
+        lw_grad = QLinearGradient(QPointF(-13.0, -11.0), QPointF(2.0, 9.0))
+        lw_grad.setColorAt(0.0, QColor("#38bdf8"))
+        lw_grad.setColorAt(0.55, QColor("#2dd4bf"))
+        lw_grad.setColorAt(1.0, QColor("#a855f7"))
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(accent)
-        p.drawEllipse(QPointF(0.0, -26.5), 2.5, 2.5)
+        p.setBrush(QBrush(lw_grad))
+        p.drawPath(lw)
+        p.restore()
 
-        # Headset earcups (pulse thicker when listening)
-        ear_h = 13.5 + (2.2 * self._level if self._listening else 0.0)
-        p.setBrush(accent)
-        p.drawRoundedRect(QRectF(-24.5, -ear_h / 2, 5.5, ear_h), 2.6, 2.6)
-        p.drawRoundedRect(QRectF(19.0, -ear_h / 2, 5.5, ear_h), 2.6, 2.6)
+        # Right swooping aurora wing (mint -> warm coral-amber -> soft pink-violet)
+        p.save()
+        p.translate(18.5, 0.0)
+        p.rotate(flap)
+        rw = QPainterPath()
+        rw.moveTo(-2.0, -7.0)
+        rw.cubicTo(9.0, -14.0, 15.5, -8.5, 11.0, 0.5)
+        rw.cubicTo(13.5, 7.0, 7.0, 12.5, -2.0, 6.5)
+        rw.closeSubpath()
+        rw_grad = QLinearGradient(QPointF(-2.0, -10.0), QPointF(13.0, 10.0))
+        rw_grad.setColorAt(0.0, QColor("#2dd4bf"))
+        rw_grad.setColorAt(0.5, QColor("#fb923c"))
+        rw_grad.setColorAt(1.0, QColor("#ec4899"))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(rw_grad))
+        p.drawPath(rw)
+        p.restore()
 
-        # Glossy spherical body
-        body_grad = QRadialGradient(QPointF(-6.0, -8.0), 26.0)
-        body_grad.setColorAt(0.0, QColor("#2c3e5e"))
-        body_grad.setColorAt(0.62, QColor("#121a2b"))
-        body_grad.setColorAt(1.0, QColor("#080d17"))
+        # Aurora-rimmed glossy dark glass orb core
+        rim_grad = QLinearGradient(QPointF(-19.0, -19.0), QPointF(19.0, 19.0))
+        rim_grad.setColorAt(0.0, QColor("#38bdf8"))
+        rim_grad.setColorAt(0.38, QColor("#2dd4bf"))
+        rim_grad.setColorAt(0.72, QColor("#fb923c"))
+        rim_grad.setColorAt(1.0, QColor("#c084fc"))
+
+        body_grad = QRadialGradient(QPointF(-6.0, -8.0), 25.0)
+        body_grad.setColorAt(0.0, QColor("#1e2942"))
+        body_grad.setColorAt(0.68, QColor("#0f172a"))
+        body_grad.setColorAt(1.0, QColor("#070c17"))
         p.setBrush(QBrush(body_grad))
-        p.setPen(QPen(QColor(255, 255, 255, 48), 1.0))
-        p.drawEllipse(QPointF(0.0, 0.0), 20.5, 20.5)
+        p.setPen(QPen(QBrush(rim_grad), 2.2))
+        p.drawEllipse(QPointF(0.0, 0.0), 19.8, 19.8)
 
-        # Glass highlight
+        # Subtle glass sheen
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(255, 255, 255, 28))
-        p.drawEllipse(QPointF(-7.5, -10.2), 6.2, 3.0)
-
-        # Face visor
-        p.setBrush(QColor("#070c17"))
-        p.drawRoundedRect(QRectF(-14.8, -9.2, 29.6, 18.6), 8.8, 8.8)
+        p.setBrush(QColor(255, 255, 255, 26))
+        p.drawEllipse(QPointF(-6.5, -10.0), 6.0, 2.8)
 
         # Rosy cheeks
         blush_alpha = 0
         if self._dragging or now < self._happy_until or (is_speaking and self._listening):
-            blush_alpha = 135
+            blush_alpha = 140
         elif self._hover_near > 0.25 and not self._sleeping:
-            blush_alpha = int(105 * self._hover_near)
+            blush_alpha = int(110 * self._hover_near)
         if blush_alpha > 0:
-            p.setBrush(QColor(251, 113, 133, blush_alpha))
-            p.drawEllipse(QPointF(-10.2, 3.2), 3.0, 1.8)
-            p.drawEllipse(QPointF(10.2, 3.2), 3.0, 1.8)
+            p.setBrush(QColor(251, 146, 160, blush_alpha))
+            p.drawEllipse(QPointF(-10.0, 4.2), 3.0, 1.8)
+            p.drawEllipse(QPointF(10.0, 4.2), 3.0, 1.8)
 
-        # Expressive eyes & mouth
+        # Clean luminous eyes (matching the aurora icon warmth)
         eye_color = (
             QColor("#fb7185") if self._error_flash > 0.15
-            else (QColor("#a5b4fc") if self._active
-            else (QColor("#34d399") if self._listening else QColor("#38bdf8")))
+            else (QColor("#e0f2fe") if self._active
+            else (QColor("#5eead4") if self._listening else QColor("#f0f9ff")))
         )
         gx = 0.0 if (self._sleeping or self._dragging) else self._gaze_x
         gy = 0.0 if (self._sleeping or self._dragging) else self._gaze_y
-        eye_y = -1.5 + gy - (1.2 * self._level if self._listening else 0.0)
+        eye_y = -1.2 + gy - (1.2 * self._level if self._listening else 0.0)
 
         if self._dragging:
             pen = QPen(eye_color, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
             p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
             path_l = QPainterPath()
-            path_l.moveTo(-9.2, eye_y - 2.6)
-            path_l.lineTo(-5.0, eye_y)
-            path_l.lineTo(-9.2, eye_y + 2.6)
+            path_l.moveTo(-9.0, eye_y - 2.6)
+            path_l.lineTo(-4.8, eye_y)
+            path_l.lineTo(-9.0, eye_y + 2.6)
             p.drawPath(path_l)
             path_r = QPainterPath()
-            path_r.moveTo(9.2, eye_y - 2.6)
-            path_r.lineTo(5.0, eye_y)
-            path_r.lineTo(9.2, eye_y + 2.6)
+            path_r.moveTo(9.0, eye_y - 2.6)
+            path_r.lineTo(4.8, eye_y)
+            path_r.lineTo(9.0, eye_y + 2.6)
             p.drawPath(path_r)
-            p.drawEllipse(QPointF(0.0, 4.4), 1.8, 2.0)
+            p.drawEllipse(QPointF(0.0, 4.6), 1.8, 2.0)
         elif now < self._happy_until:
             pen = QPen(eye_color, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             p.setPen(pen)
             p.setBrush(Qt.BrushStyle.NoBrush)
-            p.drawArc(QRectF(-10.0, eye_y - 2.5, 6.2, 5.4), 15 * 16, 150 * 16)
-            p.drawArc(QRectF(3.8, eye_y - 2.5, 6.2, 5.4), 15 * 16, 150 * 16)
-            p.drawArc(QRectF(-4.0, 1.5, 8.0, 5.0), 200 * 16, 140 * 16)
+            p.drawArc(QRectF(-9.8, eye_y - 2.4, 6.2, 5.2), 15 * 16, 150 * 16)
+            p.drawArc(QRectF(3.6, eye_y - 2.4, 6.2, 5.2), 15 * 16, 150 * 16)
+            p.drawArc(QRectF(-3.8, 1.8, 7.6, 4.8), 200 * 16, 140 * 16)
         elif self._sleeping:
-            pen = QPen(QColor(eye_color.red(), eye_color.green(), eye_color.blue(), 170), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            pen = QPen(QColor(eye_color.red(), eye_color.green(), eye_color.blue(), 175), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             p.setPen(pen)
-            p.drawLine(QPointF(-9.5, eye_y + 0.8), QPointF(-4.2, eye_y + 0.8))
-            p.drawLine(QPointF(4.2, eye_y + 0.8), QPointF(9.5, eye_y + 0.8))
-            p.drawArc(QRectF(-2.5, 3.2, 5.0, 2.8), 205 * 16, 130 * 16)
+            p.drawLine(QPointF(-9.2, eye_y + 0.8), QPointF(-4.0, eye_y + 0.8))
+            p.drawLine(QPointF(4.0, eye_y + 0.8), QPointF(9.2, eye_y + 0.8))
+            p.drawArc(QRectF(-2.4, 3.4, 4.8, 2.6), 205 * 16, 130 * 16)
         elif self._blinking:
             pen = QPen(eye_color, 2.1, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
             p.setPen(pen)
-            p.drawLine(QPointF(-9.5 + gx * 0.4, eye_y), QPointF(-4.2 + gx * 0.4, eye_y))
-            p.drawLine(QPointF(4.2 + gx * 0.4, eye_y), QPointF(9.5 + gx * 0.4, eye_y))
+            p.drawLine(QPointF(-9.2 + gx * 0.4, eye_y), QPointF(-4.0 + gx * 0.4, eye_y))
+            p.drawLine(QPointF(4.0 + gx * 0.4, eye_y), QPointF(9.2 + gx * 0.4, eye_y))
         else:
             p.setPen(Qt.PenStyle.NoPen)
             p.setBrush(eye_color)
-            er_x = 3.2 + (0.45 if is_speaking else 0.0)
-            er_y = 3.8 + (0.55 if is_speaking else 0.0)
-            p.drawEllipse(QPointF(-7.0 + gx, eye_y), er_x, er_y)
-            p.drawEllipse(QPointF(7.0 + gx, eye_y), er_x, er_y)
-            p.setBrush(QColor(255, 255, 255, 230))
-            p.drawEllipse(QPointF(-5.9 + gx * 1.15, eye_y - 1.3), 1.15, 1.15)
-            p.drawEllipse(QPointF(8.1 + gx * 1.15, eye_y - 1.3), 1.15, 1.15)
-            # Cute smile (or tiny talking mouth when speaking)
+            er_x = 3.1 + (0.4 if is_speaking else 0.0)
+            er_y = 3.9 + (0.5 if is_speaking else 0.0)
+            p.drawEllipse(QPointF(-6.8 + gx, eye_y), er_x, er_y)
+            p.drawEllipse(QPointF(6.8 + gx, eye_y), er_x, er_y)
+            # Tiny warm aurora catchlight
+            p.setBrush(QColor("#38bdf8"))
+            p.drawEllipse(QPointF(-5.8 + gx * 1.15, eye_y - 1.3), 1.1, 1.1)
+            p.setBrush(QColor("#fb923c"))
+            p.drawEllipse(QPointF(7.8 + gx * 1.15, eye_y - 1.3), 1.1, 1.1)
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(eye_color.red(), eye_color.green(), eye_color.blue(), 195), 1.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
             if is_speaking and self._listening:
                 open_h = 2.0 + abs(math.sin(self._phase * 2.5)) * 2.2
-                p.drawEllipse(QPointF(0.0 + gx * 0.3, 4.2 + gy * 0.2), 2.3, open_h * 0.65)
+                p.drawEllipse(QPointF(0.0 + gx * 0.3, 4.4 + gy * 0.2), 2.3, open_h * 0.65)
             else:
-                p.drawArc(QRectF(-3.6 + gx * 0.4, 2.2 + gy * 0.25, 7.2, 4.2), 200 * 16, 140 * 16)
+                p.drawArc(QRectF(-3.4 + gx * 0.4, 2.4 + gy * 0.25, 6.8, 4.0), 200 * 16, 140 * 16)
 
         p.restore()
 
-        # Floating musical notes (♪ ♫) when listening & hearing voice
+        # Floating musical notes (♪ ♫) in aurora colors when listening & hearing voice
         if self._listening and (is_speaking or self._level > 0.06):
             n1 = (self._phase * 0.45) % 1.0
             a1 = int(240 * math.sin(n1 * math.pi))
-            f1 = QFont("Segoe UI Symbol", 10, QFont.Weight.Bold)
-            p.setFont(f1)
-            p.setPen(QColor(52, 211, 153, max(0, a1)))
+            p.setFont(QFont("Segoe UI Symbol", 10, QFont.Weight.Bold))
+            p.setPen(QColor(45, 212, 191, max(0, a1)))
             p.drawText(QPointF(54.0 + math.sin(n1 * 5.0) * 3.0, 22.0 - n1 * 13.0), "♪")
 
             n2 = (n1 + 0.5) % 1.0
             a2 = int(225 * math.sin(n2 * math.pi))
-            p.setPen(QColor(125, 211, 252, max(0, a2)))
+            p.setPen(QColor(251, 146, 60, max(0, a2)))
             p.drawText(QPointF(8.0 - math.sin(n2 * 5.0) * 3.0, 20.0 - n2 * 12.0), "♫")
 
         # Floating "z Z" bubbles when napping
@@ -394,7 +432,7 @@ class _MascotOrbWidget(QWidget):
             z2_phase = (z_phase + 0.5) % 1.0
             alpha2 = int(190 * math.sin(z2_phase * math.pi))
             p.setFont(QFont("Microsoft YaHei UI", 10, QFont.Weight.Bold))
-            p.setPen(QColor(165, 180, 252, max(0, alpha2)))
+            p.setPen(QColor(251, 146, 60, max(0, alpha2)))
             p.drawText(QPointF(58.0 + z2_phase * 4.0, 14.0 - z2_phase * 9.0), "Z")
 
 
