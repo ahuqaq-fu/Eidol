@@ -24,6 +24,7 @@ from pathlib import Path
 from skydive.adapters.base import StepModelAdapter
 from skydive.core.config import AppConfig
 from skydive.core.coords import NormBox
+from skydive.core.memory import ExperienceStore
 from skydive.core.protocol import Action, ActionType, ProtocolError, RunMode, classify_action_risk
 from skydive.core.safety import ActionLogger, BudgetSnapshot, TaskBudgetTracker
 from skydive.pal.interfaces import (
@@ -197,7 +198,9 @@ class SteppedEngine:
         self.accessibility = accessibility
         self.confirm_high_risk = confirm_high_risk
         self.on_status = on_status
-        self.logger = ActionLogger(cfg.logging, base_dir or Path.cwd())
+        root_dir = base_dir or Path.cwd()
+        self.logger = ActionLogger(cfg.logging, root_dir)
+        self.memory = ExperienceStore(root_dir)
 
         self._stop_reason: str | None = None
         self._stop_event = asyncio.Event()
@@ -244,10 +247,13 @@ class SteppedEngine:
         t = action.type
         if t == ActionType.CLICK and action.x is not None and action.y is not None:
             self.executor.click(action.x, action.y, button="left", clicks=1)
+            return f"[执行] click({action.x:.0f},{action.y:.0f}): {action.reason or action.text}"
         elif t == ActionType.DOUBLE_CLICK and action.x is not None and action.y is not None:
             self.executor.click(action.x, action.y, button="left", clicks=2)
+            return f"[执行] double_click({action.x:.0f},{action.y:.0f}): {action.reason or action.text}"
         elif t == ActionType.RIGHT_CLICK and action.x is not None and action.y is not None:
             self.executor.click(action.x, action.y, button="right", clicks=1)
+            return f"[执行] right_click({action.x:.0f},{action.y:.0f}): {action.reason or action.text}"
         elif t == ActionType.MOVE and action.x is not None and action.y is not None:
             self.executor.move_to(action.x, action.y)
         elif (
@@ -317,8 +323,15 @@ class SteppedEngine:
         tracker = TaskBudgetTracker(self.cfg.limits)
         mode = RunMode(self.cfg.mode) if self.cfg.mode in ("auto", "guide") else RunMode.AUTO
         history: list[str] = []
+        executed_steps: list[str] = []
         opened_targets: set[str] = set()
         consecutive_errors = 0
+
+        if instruction and mode == RunMode.AUTO:
+            past_hints = self.memory.format_prompt_hints(instruction, top_k=2)
+            if past_hints:
+                history.extend(past_hints)
+                self.logger.log_event("memory_hit", instruction=instruction, count=len(past_hints))
 
         loop = asyncio.get_running_loop()
         self._loop = loop
@@ -434,9 +447,19 @@ class SteppedEngine:
 
                     if action.type == ActionType.DONE:
                         msg = action.text or plan.thought or "任务已完成"
-                        self.logger.log_event("task_done", message=msg, steps=tracker.snapshot.steps, cost_usd=tracker.snapshot.cost_usd)
-                        self._emit_status(f"完成：{msg}", tracker)
-                        return RunResult("done", msg, tracker.snapshot)
+                        learned = False
+                        if mode == RunMode.AUTO and executed_steps and not self._stop_event.is_set():
+                            learned = self.memory.record_success(
+                                instruction=instruction,
+                                executed_steps=executed_steps,
+                                completed_cleanly=True,
+                            )
+                            if learned:
+                                self.logger.log_event("memory_learned", instruction=instruction, step_count=len(executed_steps))
+                        self.logger.log_event("task_done", message=msg, steps=tracker.snapshot.steps, cost_usd=tracker.snapshot.cost_usd, learned=learned)
+                        suffix = "（已记住本次操作经验）" if learned else ""
+                        self._emit_status(f"完成：{msg}{suffix}", tracker)
+                        return RunResult("done", f"{msg}{suffix}", tracker.snapshot)
 
                     if action.type == ActionType.ASK_USER:
                         msg = action.text or action.reason or "需要人工协助"
@@ -484,6 +507,8 @@ class SteppedEngine:
 
                     elapsed_ms = round((time.perf_counter() - step_t0) * 1000, 1)
                     history.append(summary)
+                    if mode == RunMode.AUTO and action.type != ActionType.WAIT:
+                        executed_steps.append(summary)
                     self.logger.log_event(
                         "action_executed",
                         mode=mode.value,

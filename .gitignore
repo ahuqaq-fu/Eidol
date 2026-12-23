@@ -12,6 +12,7 @@ build/
 .env
 .env.*
 config.json
+memory/
 logs/
 debug_shots/
 *.log
