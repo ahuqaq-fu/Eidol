@@ -30,21 +30,35 @@ def resample_and_gain_pcm16(
     dst_rate: int = 16000,
     gain: float = 1.0,
 ) -> tuple[bytes, float]:
-    """Apply software gain, resample int16 mono PCM to dst_rate, and return (bytes, rms)."""
+    """Apply soft-limited software gain, anti-aliased resample int16 mono PCM to dst_rate, and return (bytes, rms)."""
     if not pcm16:
         return b"", 0.0
     samples = np.frombuffer(pcm16, dtype=np.int16).astype(np.float32)
     if samples.size == 0:
         return b"", 0.0
 
-    if gain != 1.0:
-        samples = np.clip(samples * float(gain), -32768.0, 32767.0)
+    # Remove DC offset so quiet mics don't trigger false VAD RMS.
+    samples = samples - float(np.mean(samples))
 
     if src_rate != dst_rate and samples.size > 1:
-        dst_len = max(1, round(samples.size * (dst_rate / float(src_rate))))
-        x_old = np.linspace(0.0, 1.0, samples.size, endpoint=False)
-        x_new = np.linspace(0.0, 1.0, dst_len, endpoint=False)
-        samples = np.interp(x_new, x_old, samples).astype(np.float32)
+        if src_rate > dst_rate and src_rate % dst_rate == 0:
+            # Fast boxcar low-pass decimation (e.g. 48kHz -> 16kHz = 3x) prevents aliasing distortion.
+            factor = src_rate // dst_rate
+            usable = (samples.size // factor) * factor
+            if usable >= factor:
+                samples = samples[:usable].reshape(-1, factor).mean(axis=1)
+        else:
+            dst_len = max(1, round(samples.size * (dst_rate / float(src_rate))))
+            x_old = np.linspace(0.0, 1.0, samples.size, endpoint=False)
+            x_new = np.linspace(0.0, 1.0, dst_len, endpoint=False)
+            samples = np.interp(x_new, x_old, samples).astype(np.float32)
+
+    if gain != 1.0:
+        samples = samples * float(gain)
+        # Soft limiter above 28000 prevents harsh clipping distortion when user shouts "停止！".
+        peak = float(np.max(np.abs(samples)))
+        if peak > 28000.0:
+            samples = 32000.0 * np.tanh(samples / 32000.0)
 
     rms = float(np.sqrt(np.mean(samples ** 2)))
     out = np.clip(np.rint(samples), -32768, 32767).astype(np.int16).tobytes()

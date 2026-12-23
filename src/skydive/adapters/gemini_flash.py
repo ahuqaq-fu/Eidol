@@ -49,22 +49,29 @@ class GeminiFlashAdapter(StepModelAdapter):
             context_lines.append("已执行历史:\n" + "\n".join(history[-8:]))
         if ui_elements:
             hints = [
-                f"- {el.control_type}:{el.name} box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
-                for el in ui_elements[:30]
+                f"- {el.control_type}:{el.name} center=({(el.box.x1 + el.box.x2) / 2:.0f},{(el.box.y1 + el.box.y2) / 2:.0f}) box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
+                for el in ui_elements[:45]
             ]
-            context_lines.append("可见控件参考:\n" + "\n".join(hints))
+            context_lines.append("可见控件参考(优先用center坐标):\n" + "\n".join(hints))
 
         parts: list = [types.Part.from_bytes(data=frame.jpeg_bytes, mime_type="image/jpeg")]
         if audio_wav:
             parts.append(types.Part.from_bytes(data=audio_wav, mime_type="audio/wav"))
         parts.append("\n\n".join(context_lines))
 
-        gen_cfg = types.GenerateContentConfig(
-            system_instruction=SYSTEM_PROMPT,
-            response_mime_type="application/json",
-            temperature=0.1,
-        )
+        def _make_cfg(*, with_thinking: bool) -> types.GenerateContentConfig:
+            kwargs: dict = {
+                "system_instruction": SYSTEM_PROMPT,
+                "response_mime_type": "application/json",
+                "temperature": 0.1,
+                "max_output_tokens": 512,
+            }
+            if with_thinking:
+                kwargs["thinking_config"] = types.ThinkingConfig(thinking_level="MINIMAL")
+            return types.GenerateContentConfig(**kwargs)
+
         active_model = self.model_name
+        gen_cfg = _make_cfg(with_thinking=True)
         try:
             response = await self._client.aio.models.generate_content(
                 model=active_model,
@@ -72,13 +79,21 @@ class GeminiFlashAdapter(StepModelAdapter):
                 config=gen_cfg,
             )
         except Exception as exc:
+            err_str = str(exc)
+            # Fallback if an older/custom model rejects thinking_level.
+            if "thinking" in err_str.lower() or "400" in err_str:
+                response = await self._client.aio.models.generate_content(
+                    model=active_model,
+                    contents=parts,
+                    config=_make_cfg(with_thinking=False),
+                )
             # Auto-fallback to fast lite model when daily free-tier Flash quota hits 429.
-            if "429" in str(exc) and active_model != "gemini-3.1-flash-lite-preview":
+            elif "429" in err_str and active_model != "gemini-3.1-flash-lite-preview":
                 active_model = "gemini-3.1-flash-lite-preview"
                 response = await self._client.aio.models.generate_content(
                     model=active_model,
                     contents=parts,
-                    config=gen_cfg,
+                    config=_make_cfg(with_thinking=True),
                 )
             else:
                 raise

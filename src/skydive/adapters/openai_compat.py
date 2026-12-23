@@ -32,6 +32,7 @@ class OpenAICompatAdapter(StepModelAdapter):
         self._client = AsyncOpenAI(
             api_key=api_key or "ollama",
             base_url=base_url or None,
+            timeout=25.0,
         )
 
     async def next_plan(
@@ -53,28 +54,39 @@ class OpenAICompatAdapter(StepModelAdapter):
             context_lines.append("已执行历史:\n" + "\n".join(history[-8:]))
         if ui_elements:
             hints = [
-                f"- {el.control_type}:{el.name} box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
-                for el in ui_elements[:30]
+                f"- {el.control_type}:{el.name} center=({(el.box.x1 + el.box.x2) / 2:.0f},{(el.box.y1 + el.box.y2) / 2:.0f}) box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
+                for el in ui_elements[:45]
             ]
-            context_lines.append("可见控件参考:\n" + "\n".join(hints))
+            context_lines.append("可见控件参考(优先用center坐标):\n" + "\n".join(hints))
 
-        resp = await self._client.chat.completions.create(
-            model=self.model_name,
-            temperature=0.1,
-            messages=[
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": "\n\n".join(context_lines)},
-                        {
-                            "type": "image_url",
-                            "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"},
-                        },
-                    ],
-                },
-            ],
-        )
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "\n\n".join(context_lines)},
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"},
+                    },
+                ],
+            },
+        ]
+        try:
+            resp = await self._client.chat.completions.create(
+                model=self.model_name,
+                temperature=0.1,
+                max_tokens=512,
+                response_format={"type": "json_object"},
+                messages=messages,
+            )
+        except Exception:
+            resp = await self._client.chat.completions.create(
+                model=self.model_name,
+                temperature=0.1,
+                max_tokens=512,
+                messages=messages,
+            )
 
         content = resp.choices[0].message.content or ""
         plan = parse_action_payload(content)

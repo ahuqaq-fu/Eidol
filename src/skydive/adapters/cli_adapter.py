@@ -91,10 +91,10 @@ class LocalCLIAdapter(StepModelAdapter):
                 lines.append("已执行历史：\n" + "\n".join(history[-6:]))
             if ui_elements:
                 hints = [
-                    f"- {el.control_type}:{el.name} box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
-                    for el in ui_elements[:25]
+                    f"- {el.control_type}:{el.name} center=({(el.box.x1 + el.box.x2) / 2:.0f},{(el.box.y1 + el.box.y2) / 2:.0f}) box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
+                    for el in ui_elements[:35]
                 ]
-                lines.append("可见控件参考：\n" + "\n".join(hints))
+                lines.append("可见控件参考(优先用center坐标)：\n" + "\n".join(hints))
             lines.append("请严格只输出一个合法 JSON 对象，不要调用多余工具或输出额外解释。")
             prompt = "\n\n".join(lines)
 
@@ -102,21 +102,29 @@ class LocalCLIAdapter(StepModelAdapter):
             env = os.environ.copy()
             env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
             creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-            proc = await asyncio.to_thread(
-                subprocess.run,
-                cmd,
-                input=stdin_data,
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE if stdin_data is not None else asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
                 cwd=tmp,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="ignore",
                 env=env,
                 creationflags=creation_flags,
-                timeout=60.0,
             )
-            output = (proc.stdout or "").strip()
+            try:
+                stdout_b, stderr_b = await asyncio.wait_for(
+                    proc.communicate(stdin_data.encode("utf-8") if stdin_data is not None else None),
+                    timeout=45.0,
+                )
+            except (asyncio.CancelledError, asyncio.TimeoutError):
+                try:
+                    proc.kill()
+                    await proc.wait()
+                except Exception:
+                    pass
+                raise
+            output = (stdout_b.decode("utf-8", errors="ignore") if stdout_b else "").strip()
             if not output:
-                err = (proc.stderr or "").strip()
+                err = (stderr_b.decode("utf-8", errors="ignore") if stderr_b else "").strip()
                 raise RuntimeError(f"CLI ({self.cli_tool}) 无输出 (code={proc.returncode}): {err[:240]}")
             return parse_action_payload(output)

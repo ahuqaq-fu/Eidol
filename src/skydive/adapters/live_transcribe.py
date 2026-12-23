@@ -7,6 +7,7 @@ immediately, and commits the final transcript as soon as speech ends.
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 import contextlib
 import re
 import threading
@@ -20,32 +21,79 @@ from skydive.core.audio import resample_and_gain_pcm16
 
 
 _ZH_DESKTOP_VOCAB = [
+    "停止",
+    "停止运行",
+    "停下",
+    "停下来",
+    "取消任务",
+    "暂停",
+    "别动",
+    "不要动",
+    "急停",
     "哔哩哔哩",
     "B站",
     "微信",
     "QQ",
     "抖音",
+    "小红书",
     "网易云音乐",
     "记事本",
     "计算器",
     "浏览器",
     "资源管理器",
+    "设置",
+    "桌面",
+    "文件夹",
+    "截图",
     "软件",
     "客户端",
     "网页",
     "网站",
     "打开",
     "关闭",
+    "返回",
     "点击",
     "双击",
+    "右键",
     "搜索",
     "输入",
+    "回车",
     "滚动",
-    "停止",
+    "上滑",
+    "下滑",
     "取消",
     "最小化",
     "最大化",
 ]
+
+
+_STOP_COMMAND_KEYWORDS = (
+    "停止运行",
+    "停止执行",
+    "停止任务",
+    "停止操作",
+    "立刻停止",
+    "马上停止",
+    "全部停止",
+    "停下来",
+    "快停下",
+    "停止",
+    "停下",
+    "急停",
+    "终止运行",
+    "终止任务",
+    "中止运行",
+    "中止任务",
+    "取消运行",
+    "取消执行",
+    "取消任务",
+    "别动了",
+    "不要动",
+    "别动",
+    "先停",
+    "stop",
+    "cancel",
+)
 
 
 _FILLER_UTTERANCES = {
@@ -53,6 +101,14 @@ _FILLER_UTTERANCES = {
     "嗯嗯", "啊啊", "哦哦", "呃呃", "哈哈", "呵呵", "嗯哼",
 }
 _PUNCT_SPACE_RE = re.compile(r"[\s\W_]+", re.UNICODE)
+
+
+def is_stop_command(text: str) -> bool:
+    """Return True when the utterance is an explicit stop/interrupt command."""
+    cleaned = _PUNCT_SPACE_RE.sub("", (text or "").strip()).lower()
+    if not cleaned or len(cleaned) > 16:
+        return False
+    return any(kw in cleaned for kw in _STOP_COMMAND_KEYWORDS)
 
 
 def is_meaningful_command(text: str) -> bool:
@@ -75,11 +131,12 @@ class StreamingTranscriber:
         sample_rate: int = 16000,
         mic_gain: float = 2.0,
         vad_rms_threshold: float = 190.0,
-        silence_commit_sec: float = 0.85,
+        silence_commit_sec: float = 0.55,
         min_speech_frames: int = 2,
         on_level: Callable[[float], None] | None = None,
         on_interim: Callable[[str], None] | None = None,
         on_final: Callable[[str], None] | None = None,
+        on_stop_command: Callable[[str], None] | None = None,
         on_error: Callable[[str], None] | None = None,
     ) -> None:
         self.api_key = api_key
@@ -91,12 +148,14 @@ class StreamingTranscriber:
         self.on_level = on_level
         self.on_interim = on_interim
         self.on_final = on_final
+        self.on_stop_command = on_stop_command
         self.on_error = on_error
 
         self.device_name = "默认麦克风"
         self._capture_rate = sample_rate
         self._running = False
         self._busy_locked = False
+        self._last_stop_emit_ts = 0.0
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
         self._stop_event: asyncio.Event | None = None
@@ -106,14 +165,26 @@ class StreamingTranscriber:
         self._in_speech = False
         self._last_voice_ts = 0.0
         self._pre_speech_frames: list[bytes] = []
+        # Keep 300ms rolling pre-roll so the first syllable is never clipped.
+        self._pre_roll: deque[bytes] = deque(maxlen=3)
 
     def set_mic_gain(self, gain: float) -> None:
         self.mic_gain = max(0.5, min(8.0, float(gain)))
 
     def set_busy_locked(self, busy: bool) -> None:
+        """While busy, keep listening exclusively for voice stop commands (barge-in)."""
         self._busy_locked = bool(busy)
-        if busy:
-            self._in_speech = False
+
+    def _emit_stop_if_matched(self, text: str) -> bool:
+        if not is_stop_command(text):
+            return False
+        now = time.monotonic()
+        if (now - self._last_stop_emit_ts) < 1.2:
+            return True
+        self._last_stop_emit_ts = now
+        if self.on_stop_command is not None:
+            self.on_stop_command(text.strip())
+        return True
 
     def start(self) -> None:
         if self._running:
@@ -185,17 +256,20 @@ class StreamingTranscriber:
             )
             if self.on_level is not None:
                 self.on_level(min(1.0, rms / 3500.0))
-            if self._busy_locked:
-                return
 
+            # Use a slightly higher VAD gate while acting so keyboard clicks don't trigger false connects,
+            # while still letting a clear human "停止 / 停止运行" cut through immediately.
+            active_threshold = self.vad_rms_threshold * 1.25 if self._busy_locked else self.vad_rms_threshold
             now = time.monotonic()
-            if rms >= self.vad_rms_threshold:
+            if rms >= active_threshold:
                 self._last_voice_ts = now
                 if not self._in_speech:
-                    # Require consecutive speech frames (~300ms) to ignore keyboard/knock spikes.
                     self._pre_speech_frames.append(pcm16)
                     if len(self._pre_speech_frames) >= self.min_speech_frames:
                         self._in_speech = True
+                        for pre in self._pre_roll:
+                            self._enqueue_pcm(pre)
+                        self._pre_roll.clear()
                         for pre in self._pre_speech_frames:
                             self._enqueue_pcm(pre)
                         self._pre_speech_frames.clear()
@@ -209,6 +283,8 @@ class StreamingTranscriber:
                         self._in_speech = False
                         # Flush current utterance immediately so server finalizes in <300ms.
                         self._enqueue_pcm(None)
+                else:
+                    self._pre_roll.append(pcm16)
 
         self._stream = sd.RawInputStream(
             samplerate=self._capture_rate,
@@ -237,6 +313,7 @@ class StreamingTranscriber:
             response_modalities=["TEXT"],
             input_audio_transcription=types.AudioTranscriptionConfig(
                 mode="SMART",
+                language_codes=["zh-CN"],
                 custom_vocabulary=_ZH_DESKTOP_VOCAB,
             ),
         )
@@ -261,13 +338,21 @@ class StreamingTranscriber:
                             if sc is None:
                                 continue
                             interim = getattr(sc, "interim_input_transcription", None)
-                            if interim and interim.text and self.on_interim is not None:
-                                self.on_interim(interim.text.strip())
+                            if interim and interim.text:
+                                interim_txt = interim.text.strip()
+                                if interim_txt:
+                                    if self._busy_locked and self._emit_stop_if_matched(interim_txt):
+                                        break
+                                    if not self._busy_locked and self.on_interim is not None:
+                                        self.on_interim(interim_txt)
                             inp = getattr(sc, "input_transcription", None)
                             if inp and inp.text is not None:
                                 final_text = inp.text.strip()
-                                if final_text and self.on_interim is not None:
-                                    self.on_interim(final_text)
+                                if final_text:
+                                    if self._busy_locked and self._emit_stop_if_matched(final_text):
+                                        break
+                                    if not self._busy_locked and self.on_interim is not None:
+                                        self.on_interim(final_text)
                             if getattr(sc, "generation_complete", False) or getattr(sc, "turn_complete", False):
                                 break
 
@@ -277,7 +362,7 @@ class StreamingTranscriber:
                             audio=types.Blob(data=first_item, mime_type=f"audio/pcm;rate={self.sample_rate}")
                         )
                         while self._running and not recv_task.done():
-                            nxt = await self._wait_for_chunk(timeout=0.3)
+                            nxt = await self._wait_for_chunk(timeout=0.15)
                             if nxt is None:
                                 if not self._running:
                                     break
@@ -289,7 +374,7 @@ class StreamingTranscriber:
                                 audio=types.Blob(data=nxt, mime_type=f"audio/pcm;rate={self.sample_rate}")
                             )
                         with contextlib.suppress(asyncio.TimeoutError, asyncio.CancelledError):
-                            await asyncio.wait_for(recv_task, timeout=4.0)
+                            await asyncio.wait_for(recv_task, timeout=3.0)
                     finally:
                         if not recv_task.done():
                             recv_task.cancel()
@@ -297,13 +382,15 @@ class StreamingTranscriber:
                                 await recv_task
 
                     cleaned = final_text.strip()
-                    if (
-                        is_meaningful_command(cleaned)
-                        and self._running
-                        and not self._busy_locked
-                        and self.on_final is not None
-                    ):
-                        self.on_final(cleaned)
+                    if cleaned and self._running:
+                        if self._emit_stop_if_matched(cleaned):
+                            continue
+                        if (
+                            is_meaningful_command(cleaned)
+                            and not self._busy_locked
+                            and self.on_final is not None
+                        ):
+                            self.on_final(cleaned)
             except Exception as exc:
                 if self._running and self.on_error is not None:
                     self.on_error(str(exc))

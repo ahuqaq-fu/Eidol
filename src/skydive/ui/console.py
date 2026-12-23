@@ -31,7 +31,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from skydive.adapters.live_transcribe import StreamingTranscriber
+from skydive.adapters.live_transcribe import StreamingTranscriber, is_stop_command
 from skydive.adapters.router import create_step_adapter
 from skydive.core.audio import VoiceCommandListener
 from skydive.core.config import (
@@ -127,6 +127,7 @@ class _UiSignals(QObject):
     utterance_ready = pyqtSignal(bytes)
     interim_caption = pyqtSignal(str)
     final_transcript = pyqtSignal(str)
+    voice_stop_requested = pyqtSignal(str)
 
 
 class SecretDialog(QDialog):
@@ -206,6 +207,7 @@ class MinimalConsoleWindow(QMainWindow):
         self._signals.utterance_ready.connect(self._on_utterance_ready)
         self._signals.interim_caption.connect(self._on_interim_caption)
         self._signals.final_transcript.connect(self._on_final_transcript)
+        self._signals.voice_stop_requested.connect(self._on_voice_stop_requested)
 
         self._app_icon = build_app_icon()
         self.setWindowIcon(self._app_icon)
@@ -456,15 +458,32 @@ class MinimalConsoleWindow(QMainWindow):
     def _on_interim_caption(self, text: str) -> None:
         if not text:
             return
+        if is_stop_command(text) and self._worker_thread and self._worker_thread.is_alive():
+            self._on_voice_stop_requested(text)
+            return
         self.floating_bar.set_running_state(True, text)
         self.instruction_input.setPlaceholderText(f"正在听：{text}")
 
     def _on_final_transcript(self, text: str) -> None:
-        if not text or (self._worker_thread and self._worker_thread.is_alive()):
+        if not text:
+            return
+        if is_stop_command(text):
+            self._on_voice_stop_requested(text)
+            return
+        if self._worker_thread and self._worker_thread.is_alive():
             return
         self.instruction_input.setPlaceholderText("输入指令，例如：打开记事本并输入测试文本（双击 Esc 急停）")
         self._append_log(f"[实时语音] {text}")
         self._launch_brain_task(instruction=text, audio_wav=None)
+
+    def _on_voice_stop_requested(self, spoken_text: str) -> None:
+        """Immediately halt the currently running task while keeping the mic alive for the next command."""
+        if self._engine is not None and self._worker_thread and self._worker_thread.is_alive():
+            self._engine.request_stop(f"voice_stop:{spoken_text}")
+            self._append_log(f"[语音急停] 听到“{spoken_text}”，已立即终止当前任务！")
+            self.floating_bar.set_running_state(True, f"已停止 ({spoken_text})")
+        else:
+            self._append_log(f"[实时语音] 听到“{spoken_text}”（当前无运行中任务）")
 
     def _on_mic_level(self, level: float) -> None:
         self.mic_level_bar.setValue(max(0, min(100, int(level * 100))))
@@ -547,6 +566,7 @@ class MinimalConsoleWindow(QMainWindow):
                     on_level=lambda lv: self._signals.mic_level.emit(lv),
                     on_interim=lambda txt: self._signals.interim_caption.emit(txt),
                     on_final=lambda txt: self._signals.final_transcript.emit(txt),
+                    on_stop_command=lambda txt: self._signals.voice_stop_requested.emit(txt),
                     on_error=lambda err: self._signals.status_updated.emit(f"流式识别提示：{err}", BudgetSnapshot()),
                 )
                 self._stream_transcriber.start()
