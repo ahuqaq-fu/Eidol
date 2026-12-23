@@ -131,7 +131,7 @@ class StreamingTranscriber:
         sample_rate: int = 16000,
         mic_gain: float = 2.0,
         vad_rms_threshold: float = 190.0,
-        silence_commit_sec: float = 0.55,
+        silence_commit_sec: float = 1.4,
         min_speech_frames: int = 2,
         on_level: Callable[[float], None] | None = None,
         on_interim: Callable[[str], None] | None = None,

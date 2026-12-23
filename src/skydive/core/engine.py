@@ -173,8 +173,15 @@ class SteppedEngine:
                 return True, fg
         return False, fg
 
+    def _show_ai_cursor(self, x: float | None, y: float | None, label: str, *, ripple: bool = True) -> None:
+        if self.overlay is None or x is None or y is None:
+            return
+        show_cursor = getattr(self.overlay, "show_cursor", None)
+        if callable(show_cursor):
+            show_cursor(x, y, label, duration_ms=2600, ripple=ripple)
+
     def _execute_single_action(self, action: Action, mode: RunMode) -> str:
-        # Mode separation: guide mode draws overlay hints; auto mode executes directly without overlay.
+        # Guide mode points the AI cursor at target without clicking; auto mode shows AI cursor & executes.
         if mode == RunMode.GUIDE:
             if self.overlay is not None:
                 box = action.box
@@ -182,17 +189,22 @@ class SteppedEngine:
                     box = NormBox(action.x - 20, action.y - 20, action.x + 20, action.y + 20).normalized()
                 if box is not None:
                     label = action.reason or action.text or action.type.value
-                    self.overlay.show_hint(box, label, duration_ms=max(1500, action.duration_ms))
-            return f"[指引] {action.type.value}: {action.reason or action.text}"
+                    self.overlay.show_hint(box, label, duration_ms=max(2000, action.duration_ms))
+            return f"[指引] {action.reason or action.text or action.type.value}"
 
         t = action.type
+        label = action.reason or action.text or t.value
         if t == ActionType.CLICK and action.x is not None and action.y is not None:
+            self._show_ai_cursor(action.x, action.y, f"点击 {label}", ripple=True)
             self.executor.click(action.x, action.y, button="left", clicks=1)
         elif t == ActionType.DOUBLE_CLICK and action.x is not None and action.y is not None:
+            self._show_ai_cursor(action.x, action.y, f"双击 {label}", ripple=True)
             self.executor.click(action.x, action.y, button="left", clicks=2)
         elif t == ActionType.RIGHT_CLICK and action.x is not None and action.y is not None:
+            self._show_ai_cursor(action.x, action.y, f"右键 {label}", ripple=True)
             self.executor.click(action.x, action.y, button="right", clicks=1)
         elif t == ActionType.MOVE and action.x is not None and action.y is not None:
+            self._show_ai_cursor(action.x, action.y, f"移动 {label}", ripple=False)
             self.executor.move_to(action.x, action.y)
         elif (
             t == ActionType.DRAG
@@ -201,6 +213,7 @@ class SteppedEngine:
             and action.end_x is not None
             and action.end_y is not None
         ):
+            self._show_ai_cursor(action.end_x, action.end_y, f"拖拽 {label}", ripple=True)
             self.executor.drag(
                 action.x,
                 action.y,
@@ -209,6 +222,7 @@ class SteppedEngine:
                 duration_ms=action.duration_ms or 250,
             )
         elif t == ActionType.SCROLL and action.x is not None and action.y is not None:
+            self._show_ai_cursor(action.x, action.y, f"滚动 {label}", ripple=False)
             self.executor.scroll(action.x, action.y, action.scroll_delta or -3)
         elif t == ActionType.TYPE_TEXT:
             self.executor.type_text(action.text)

@@ -660,8 +660,9 @@ class MinimalConsoleWindow(QMainWindow):
 
         self.start_btn.setEnabled(False)
         self.stop_btn.setEnabled(True)
-        self.floating_bar.set_running_state(True, "大脑规划中...")
         label = instruction or "[语音指令]"
+        self.floating_bar.set_running_state(True, "执行任务中")
+        self.floating_bar.start_task_board(label)
         self._append_log(f">>> 开始执行 ({self.cfg.active_provider} / {self.cfg.mode}): {label}")
 
         def runner() -> None:
@@ -702,12 +703,14 @@ class MinimalConsoleWindow(QMainWindow):
         self.usage_label.setText(elided)
         self.usage_label.setToolTip(full_status)
         self.floating_bar.set_running_state(True, text)
+        self.floating_bar.update_task_step(text, step_num=snap.steps)
         self._append_log(f"  {text}")
 
     def _on_task_finished(self, result: RunResult) -> None:
         self.start_btn.setText("开始执行")
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
+        self.floating_bar.finish_task_board(result.status, result.message)
         if self._voice_listener is not None:
             self._voice_listener.set_busy_locked(False)
             self.floating_bar.set_running_state(True, "继续听你说话...")

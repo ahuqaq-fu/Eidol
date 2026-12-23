@@ -1,13 +1,12 @@
-"""Skydive-style compact dynamic voice pill bar with live animated audio waveform."""
+"""Skydive-style dynamic voice capsule with an expandable live execution status panel."""
 
 from __future__ import annotations
 
 import math
-import time
 
 from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QMouseEvent, QPainter
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 
 class _VoiceWaveWidget(QWidget):
@@ -64,7 +63,7 @@ class _VoiceWaveWidget(QWidget):
 
 
 class FloatingControlBar(QWidget):
-    """Skydive-style sleek top-most floating voice capsule."""
+    """Skydive-style top-most voice capsule that expands a prominent task board while acting."""
 
     toggle_console_clicked = pyqtSignal()
     mic_toggled = pyqtSignal(bool)
@@ -73,6 +72,7 @@ class FloatingControlBar(QWidget):
     def __init__(self) -> None:
         super().__init__(None)
         self._drag_offset: QPoint | None = None
+        self._step_history: list[str] = []
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -81,13 +81,22 @@ class FloatingControlBar(QWidget):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
 
-        container = QFrame(self)
-        container.setObjectName("skydivePill")
-        container.setStyleSheet(
+        self._auto_collapse_timer = QTimer(self)
+        self._auto_collapse_timer.setSingleShot(True)
+        self._auto_collapse_timer.timeout.connect(self.collapse_task_panel)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(6)
+
+        # 1) Top compact voice capsule
+        capsule = QFrame(self)
+        capsule.setObjectName("skydivePill")
+        capsule.setStyleSheet(
             """
             QFrame#skydivePill {
-                background-color: rgba(12, 16, 26, 238);
-                border: 1.5px solid rgba(0, 229, 255, 160);
+                background-color: rgba(12, 16, 26, 240);
+                border: 1.5px solid rgba(0, 229, 255, 165);
                 border-radius: 22px;
             }
             QLabel {
@@ -114,12 +123,12 @@ class FloatingControlBar(QWidget):
                 border-color: rgba(0, 229, 255, 200);
             }
             QPushButton#micBtn:checked {
-                background-color: rgba(0, 196, 140, 220);
+                background-color: rgba(0, 196, 140, 225);
                 border: none;
                 color: #08121a;
             }
             QPushButton#stopBtn {
-                background-color: rgba(230, 57, 70, 220);
+                background-color: rgba(230, 57, 70, 225);
                 border: none;
                 color: #ffffff;
             }
@@ -129,20 +138,16 @@ class FloatingControlBar(QWidget):
             """
         )
 
-        outer = QHBoxLayout(self)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.addWidget(container)
-
-        row = QHBoxLayout(container)
+        row = QHBoxLayout(capsule)
         row.setContentsMargins(14, 7, 10, 7)
         row.setSpacing(8)
 
-        self.wave = _VoiceWaveWidget(container)
+        self.wave = _VoiceWaveWidget(capsule)
         self.wave.setToolTip("实时语音波形指示器")
         row.addWidget(self.wave)
 
         self.status_label = QLabel("待机 · 点麦说话")
-        self.status_label.setFixedWidth(112)
+        self.status_label.setFixedWidth(136)
         self.status_label.setToolTip("当前状态（按住胶囊可拖动位置）")
         row.addWidget(self.status_label)
 
@@ -150,13 +155,13 @@ class FloatingControlBar(QWidget):
         self.mic_btn.setObjectName("micBtn")
         self.mic_btn.setCheckable(True)
         self.mic_btn.setEnabled(True)
-        self.mic_btn.setToolTip("一键开麦/闭麦：待机时点一下直接接通实时语音通话")
+        self.mic_btn.setToolTip("一键开麦/闭麦")
         self.mic_btn.toggled.connect(self._on_mic)
         row.addWidget(self.mic_btn)
 
         self.stop_btn = QPushButton("■")
         self.stop_btn.setObjectName("stopBtn")
-        self.stop_btn.setToolTip("立即急停当前任务并挂断语音通话（也可双击 Esc）")
+        self.stop_btn.setToolTip("立即急停当前任务（也可喊“停止”或双击 Esc）")
         self.stop_btn.clicked.connect(self.stop_clicked.emit)
         row.addWidget(self.stop_btn)
 
@@ -165,8 +170,61 @@ class FloatingControlBar(QWidget):
         self.console_btn.clicked.connect(self.toggle_console_clicked.emit)
         row.addWidget(self.console_btn)
 
-        self.setFixedHeight(44)
-        self.setMaximumWidth(320)
+        capsule.setFixedHeight(44)
+        outer.addWidget(capsule)
+
+        # 2) Expandable prominent live task progress card (auto-shows during task execution)
+        self.task_panel = QFrame(self)
+        self.task_panel.setObjectName("taskBoard")
+        self.task_panel.setStyleSheet(
+            """
+            QFrame#taskBoard {
+                background-color: rgba(11, 17, 29, 236);
+                border: 1.5px solid rgba(0, 212, 255, 145);
+                border-radius: 14px;
+            }
+            QLabel#taskTitle {
+                color: #7ee8ff;
+                font-family: "Microsoft YaHei UI";
+                font-size: 12px;
+                font-weight: 700;
+            }
+            QLabel#currentStep {
+                color: #ffffff;
+                font-family: "Microsoft YaHei UI";
+                font-size: 13px;
+                font-weight: 700;
+            }
+            QLabel#historySteps {
+                color: #9cb3ce;
+                font-family: "Microsoft YaHei UI";
+                font-size: 11px;
+            }
+            """
+        )
+        board_layout = QVBoxLayout(self.task_panel)
+        board_layout.setContentsMargins(14, 10, 14, 10)
+        board_layout.setSpacing(5)
+
+        self.task_title_label = QLabel("指令：等待任务")
+        self.task_title_label.setObjectName("taskTitle")
+        self.task_title_label.setWordWrap(True)
+        board_layout.addWidget(self.task_title_label)
+
+        self.current_step_label = QLabel("● 准备就绪")
+        self.current_step_label.setObjectName("currentStep")
+        self.current_step_label.setWordWrap(True)
+        board_layout.addWidget(self.current_step_label)
+
+        self.history_label = QLabel("")
+        self.history_label.setObjectName("historySteps")
+        self.history_label.setWordWrap(True)
+        board_layout.addWidget(self.history_label)
+
+        self.task_panel.hide()
+        outer.addWidget(self.task_panel)
+
+        self.setFixedWidth(360)
         self.adjustSize()
 
     def _on_mic(self, checked: bool) -> None:
@@ -175,6 +233,46 @@ class FloatingControlBar(QWidget):
 
     def set_audio_level(self, level: float) -> None:
         self.wave.set_state(True, level)
+
+    def start_task_board(self, instruction: str) -> None:
+        """Expand the prominent live progress panel for the active command."""
+        self._auto_collapse_timer.stop()
+        self._step_history.clear()
+        short_cmd = instruction if len(instruction) <= 44 else instruction[:44] + "…"
+        self.task_title_label.setText(f"正在执行：{short_cmd}")
+        self.current_step_label.setText("● 正在看屏分析并规划第一步...")
+        self.history_label.setText("")
+        self.history_label.hide()
+        self.task_panel.show()
+        self.adjustSize()
+
+    def update_task_step(self, step_text: str, step_num: int = 0) -> None:
+        """Update the live prominent step indicator and recent completed steps."""
+        self._auto_collapse_timer.stop()
+        if not self.task_panel.isVisible():
+            self.task_panel.show()
+        prefix = f"第 {step_num} 步 · " if step_num > 0 else ""
+        display = f"● {prefix}{step_text}"
+        self.current_step_label.setText(display)
+        if step_text and (not self._step_history or self._step_history[-1] != step_text):
+            self._step_history.append(step_text)
+        if len(self._step_history) > 1:
+            recent = self._step_history[-4:-1]
+            self.history_label.setText("\n".join(f"✓ {item}" for item in recent))
+            self.history_label.show()
+        self.adjustSize()
+
+    def finish_task_board(self, status: str, message: str) -> None:
+        """Show completion summary briefly, then auto-collapse back to the compact pill."""
+        icon = "✓" if status == "done" else "■"
+        self.current_step_label.setText(f"{icon} {message}")
+        self.task_panel.show()
+        self.adjustSize()
+        self._auto_collapse_timer.start(3500)
+
+    def collapse_task_panel(self) -> None:
+        self.task_panel.hide()
+        self.adjustSize()
 
     def set_running_state(self, running: bool, text: str = "") -> None:
         self.wave.set_state(running)
