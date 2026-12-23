@@ -34,6 +34,10 @@ class OpenAICompatAdapter(StepModelAdapter):
             base_url=base_url or None,
             timeout=25.0,
         )
+        self._turns: list[tuple[str, str]] = []
+
+    def reset_session(self) -> None:
+        self._turns.clear()
 
     async def next_plan(
         self,
@@ -59,19 +63,23 @@ class OpenAICompatAdapter(StepModelAdapter):
             ]
             context_lines.append("可见控件参考(优先用center坐标):\n" + "\n".join(hints))
 
-        messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
+        user_prompt = "\n\n".join(context_lines)
+        messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
+        for prev_user, prev_assistant in self._turns[-4:]:
+            messages.append({"role": "user", "content": prev_user})
+            messages.append({"role": "assistant", "content": prev_assistant})
+        messages.append(
             {
                 "role": "user",
                 "content": [
-                    {"type": "text", "text": "\n\n".join(context_lines)},
+                    {"type": "text", "text": user_prompt},
                     {
                         "type": "image_url",
                         "image_url": {"url": f"data:image/jpeg;base64,{b64_img}"},
                     },
                 ],
-            },
-        ]
+            }
+        )
         try:
             resp = await self._client.chat.completions.create(
                 model=self.model_name,
@@ -90,6 +98,7 @@ class OpenAICompatAdapter(StepModelAdapter):
 
         content = resp.choices[0].message.content or ""
         plan = parse_action_payload(content)
+        self._turns.append((user_prompt[:500], content[:600]))
 
         usage = getattr(resp, "usage", None)
         if usage is not None:

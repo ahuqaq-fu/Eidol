@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 from pathlib import Path
 
 from skydive.adapters.base import SYSTEM_PROMPT, StepModelAdapter
@@ -110,12 +111,23 @@ def _build_cli_command(
         cmd += ["-p", prompt]
         return cmd, None
     if tool == "gemini":
-        cmd = base + ["--skip-trust", "-p", "Read stdin and output ONLY the required JSON object."]
+        cmd = base + ["--skip-trust"]
+        if session_id:
+            if session_id.startswith("new:"):
+                cmd += ["--session-id", session_id[4:]]
+            else:
+                cmd += ["--resume", session_id]
+        cmd += ["-p", "Read stdin and output ONLY the required JSON object."]
         if model:
             cmd += ["-m", model]
         return cmd, prompt
     if tool == "claude":
         cmd = base + ["-p", "Read stdin and output ONLY the required JSON object."]
+        if session_id:
+            if session_id.startswith("new:"):
+                cmd += ["--session-id", session_id[4:]]
+            else:
+                cmd += ["--resume", session_id]
         if model:
             cmd += ["--model", model]
         return cmd, prompt
@@ -172,9 +184,21 @@ class LocalCLIAdapter(StepModelAdapter):
         self.provider_name = f"cli_{self.cli_tool}"
         self.model_name = model.strip()
         self._session_id: str = ""
+        self._task_dir: tempfile.TemporaryDirectory[str] | None = None
 
     def reset_session(self) -> None:
         self._session_id = ""
+        if self._task_dir is not None:
+            try:
+                self._task_dir.cleanup()
+            except Exception:
+                pass
+            self._task_dir = None
+
+    def _ensure_task_dir(self) -> Path:
+        if self._task_dir is None:
+            self._task_dir = tempfile.TemporaryDirectory(prefix="skydive_cli_")
+        return Path(self._task_dir.name)
 
     async def next_plan(
         self,
@@ -186,83 +210,96 @@ class LocalCLIAdapter(StepModelAdapter):
         ui_elements: list[UIElement] | None = None,
         audio_wav: bytes | None = None,  # noqa: ARG002
     ) -> ActionPlan:
-        with tempfile.TemporaryDirectory(prefix="skydive_cli_") as tmp:
-            shot_path = Path(tmp) / "screen.jpg"
-            shot_path.write_bytes(frame.jpeg_bytes)
+        tmp_path = self._ensure_task_dir()
+        shot_path = tmp_path / "screen.jpg"
+        shot_path.write_bytes(frame.jpeg_bytes)
 
-            is_codex_resume = self.cli_tool == "codex" and bool(self._session_id)
-            if is_codex_resume:
-                # Multi-turn continuity: reuse existing Codex thread without re-sending SYSTEM_PROMPT
-                lines = [
-                    f"继续完成任务：{instruction}",
-                    f"最新桌面截图已附带（含 0~1000 标尺网格）。",
-                ]
-                if history:
-                    lines.append("最近执行与反馈：\n" + "\n".join(history[-4:]))
-            else:
-                lines = [
-                    SYSTEM_PROMPT,
-                    f"当前桌面截图文件：{shot_path}",
-                    f"用户指令：{instruction}",
-                    f"运行模式：{'教学指引(画框为主)' if mode == 'guide' else '自动操控(直接执行)'}",
-                ]
-                if history:
-                    lines.append("已执行历史：\n" + "\n".join(history[-6:]))
-            if ui_elements:
-                hints = [
-                    f"- {el.control_type}:{el.name} center=({(el.box.x1 + el.box.x2) / 2:.0f},{(el.box.y1 + el.box.y2) / 2:.0f}) box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
-                    for el in ui_elements[:35]
-                ]
-                lines.append("可见控件参考(优先用center坐标)：\n" + "\n".join(hints))
-            lines.append("请严格只输出一个合法 JSON 对象，不要调用多余工具或输出额外解释。")
-            prompt = "\n\n".join(lines)
+        is_resume = self.cli_tool in ("codex", "gemini", "claude") and bool(self._session_id)
+        session_arg = self._session_id
+        pending_uuid = ""
+        if self.cli_tool in ("gemini", "claude") and not self._session_id:
+            pending_uuid = str(uuid.uuid4())
+            session_arg = f"new:{pending_uuid}"
 
-            out_file = Path(tmp) / "codex_last.txt"
-            cmd, stdin_data = _build_cli_command(
-                self.cli_tool,
-                self.model_name,
-                prompt,
-                shot_path=shot_path,
-                output_file=out_file if self.cli_tool == "codex" else None,
-                session_id=self._session_id if is_codex_resume else "",
-            )
-            env = os.environ.copy()
-            env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
-            creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdin=asyncio.subprocess.PIPE if stdin_data is not None else asyncio.subprocess.DEVNULL,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                cwd=tmp,
-                env=env,
-                creationflags=creation_flags,
-            )
+        if is_resume:
+            lines = [
+                f"继续完成任务：{instruction}",
+                f"最新桌面截图文件：{shot_path}（已含 0~1000 标尺网格）。",
+            ]
+            if history:
+                lines.append("最近执行与反馈：\n" + "\n".join(history[-4:]))
+        else:
+            lines = [
+                SYSTEM_PROMPT,
+                f"当前桌面截图文件：{shot_path}",
+                f"用户指令：{instruction}",
+                f"运行模式：{'教学指引(画框为主)' if mode == 'guide' else '自动操控(直接执行)'}",
+            ]
+            if history:
+                lines.append("已执行历史：\n" + "\n".join(history[-6:]))
+        if ui_elements:
+            hints = [
+                f"- {el.control_type}:{el.name} center=({(el.box.x1 + el.box.x2) / 2:.0f},{(el.box.y1 + el.box.y2) / 2:.0f}) box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
+                for el in ui_elements[:35]
+            ]
+            lines.append("可见控件参考(优先用center坐标)：\n" + "\n".join(hints))
+        lines.append("请严格只输出一个合法 JSON 对象，不要调用多余工具或输出额外解释。")
+        prompt = "\n\n".join(lines)
+
+        out_file = tmp_path / "codex_last.txt"
+        if out_file.exists():
             try:
-                stdout_b, stderr_b = await asyncio.wait_for(
-                    proc.communicate(stdin_data.encode("utf-8") if stdin_data is not None else None),
-                    timeout=35.0,
-                )
-            except (asyncio.CancelledError, asyncio.TimeoutError):
-                _kill_process_tree(proc)
-                try:
-                    await asyncio.wait_for(proc.wait(), timeout=2.0)
-                except Exception:
-                    pass
-                raise
-            stdout_text = (stdout_b.decode("utf-8", errors="ignore") if stdout_b else "").strip()
-            if self.cli_tool == "codex" and not is_codex_resume:
-                tid = _extract_codex_thread_id(stdout_text)
-                if tid:
-                    self._session_id = tid
-            output = ""
-            if self.cli_tool == "codex" and out_file.exists():
-                output = out_file.read_text(encoding="utf-8", errors="ignore").strip()
-            if not output:
-                output = stdout_text
-            if not output:
-                if is_codex_resume:
-                    self._session_id = ""
-                err = (stderr_b.decode("utf-8", errors="ignore") if stderr_b else "").strip()
-                raise RuntimeError(f"CLI ({self.cli_tool}) 无输出 (code={proc.returncode}): {err[:240]}")
-            return parse_action_payload(output)
+                out_file.unlink()
+            except Exception:
+                pass
+        cmd, stdin_data = _build_cli_command(
+            self.cli_tool,
+            self.model_name,
+            prompt,
+            shot_path=shot_path,
+            output_file=out_file if self.cli_tool == "codex" else None,
+            session_id=session_arg,
+        )
+        env = os.environ.copy()
+        env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
+        creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE if stdin_data is not None else asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            cwd=str(tmp_path),
+            env=env,
+            creationflags=creation_flags,
+        )
+        try:
+            stdout_b, stderr_b = await asyncio.wait_for(
+                proc.communicate(stdin_data.encode("utf-8") if stdin_data is not None else None),
+                timeout=35.0,
+            )
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            _kill_process_tree(proc)
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=2.0)
+            except Exception:
+                pass
+            raise
+        stdout_text = (stdout_b.decode("utf-8", errors="ignore") if stdout_b else "").strip()
+        if self.cli_tool == "codex" and not is_resume:
+            tid = _extract_codex_thread_id(stdout_text)
+            if tid:
+                self._session_id = tid
+        elif self.cli_tool in ("gemini", "claude") and pending_uuid and proc.returncode == 0:
+            self._session_id = pending_uuid
+
+        output = ""
+        if self.cli_tool == "codex" and out_file.exists():
+            output = out_file.read_text(encoding="utf-8", errors="ignore").strip()
+        if not output:
+            output = stdout_text
+        if not output:
+            if is_resume:
+                self._session_id = ""
+            err = (stderr_b.decode("utf-8", errors="ignore") if stderr_b else "").strip()
+            raise RuntimeError(f"CLI ({self.cli_tool}) 无输出 (code={proc.returncode}): {err[:240]}")
+        return parse_action_payload(output)

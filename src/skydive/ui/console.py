@@ -45,6 +45,7 @@ from skydive.core.config import (
     set_secret,
 )
 from skydive.core.engine import RunResult, SteppedEngine
+from skydive.core.env_detect import ProviderStatus, detect_available_providers
 from skydive.core.protocol import Action
 from skydive.core.safety import BudgetSnapshot
 from skydive.core.tts import LocalVoiceSpeaker
@@ -294,6 +295,7 @@ class MinimalConsoleWindow(QMainWindow):
         self._voice_listener: VoiceCommandListener | None = None
         self._stream_transcriber: StreamingTranscriber | None = None
         self._speaker = LocalVoiceSpeaker(enabled=True)
+        self._provider_statuses: dict[str, ProviderStatus] = {}
         self._worker_thread: threading.Thread | None = None
         self._force_quit = False
 
@@ -439,9 +441,16 @@ class MinimalConsoleWindow(QMainWindow):
         cfg_vbox.setContentsMargins(14, 12, 14, 12)
         cfg_vbox.setSpacing(10)
 
-        sec1 = QLabel("大脑与语音配置")
+        sec_row = QHBoxLayout()
+        sec1 = QLabel("大脑与语音配置（自动识别本机可用订阅、API 与本地模型）")
         sec1.setObjectName("sectionTitle")
-        cfg_vbox.addWidget(sec1)
+        sec_row.addWidget(sec1)
+        sec_row.addStretch(1)
+        refresh_env_btn = QPushButton("🔄 检测本机模型")
+        refresh_env_btn.setToolTip("重新扫描本机已登录的 Codex / Gemini / Claude / Antigravity、API Key 与 Ollama")
+        refresh_env_btn.clicked.connect(self._refresh_detected_providers)
+        sec_row.addWidget(refresh_env_btn)
+        cfg_vbox.addLayout(sec_row)
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
@@ -449,18 +458,8 @@ class MinimalConsoleWindow(QMainWindow):
 
         grid.addWidget(QLabel("AI 大脑"), 0, 0)
         self.provider_combo = QComboBox()
-        self.provider_combo.addItem("本机 GPT Plus (Codex CLI 订阅)", "cli_codex")
-        self.provider_combo.addItem("本机 Google Pro (Gemini CLI 订阅)", "cli_gemini")
-        self.provider_combo.addItem("本机 Antigravity (AGY CLI 订阅)", "cli_agy")
-        self.provider_combo.addItem("Gemini 3 Flash (API Key · 推荐)", "gemini_flash")
-        self.provider_combo.addItem("Gemini 3.1 Flash Lite (1秒极速)", "gemini_lite")
-        self.provider_combo.addItem("GPT/通义千问/豆包 (OpenAI兼容)", "openai_compat")
-        self.provider_combo.addItem("本地 Ollama (离线免费)", "ollama")
-        pidx = self.provider_combo.findData(self.cfg.active_provider)
-        if pidx >= 0:
-            self.provider_combo.setCurrentIndex(pidx)
         self.provider_combo.currentIndexChanged.connect(self._on_provider_index_changed)
-        self.provider_combo.setToolTip("支持本机 ChatGPT Plus / Google Pro 订阅及多厂家 API")
+        self.provider_combo.setToolTip("✓ 表示当前电脑已就绪可直接使用；○ 表示未安装或未填密钥")
         grid.addWidget(self.provider_combo, 0, 1, 1, 3)
 
         grid.addWidget(QLabel("执行模式"), 0, 4)
@@ -482,17 +481,26 @@ class MinimalConsoleWindow(QMainWindow):
             self.voice_combo.setCurrentIndex(vidx)
         grid.addWidget(self.voice_combo, 0, 7)
 
-        grid.addWidget(QLabel("模型名"), 1, 0)
+        self.quota_note_label = QLabel("")
+        self.quota_note_label.setWordWrap(True)
+        self.quota_note_label.setStyleSheet(
+            "color: #93c5fd; background-color: rgba(30, 58, 138, 45); "
+            "border: 1px solid rgba(56, 189, 248, 42); border-radius: 8px; "
+            "padding: 5px 9px; font-size: 11px;"
+        )
+        grid.addWidget(self.quota_note_label, 1, 0, 1, 8)
+
+        grid.addWidget(QLabel("模型名"), 2, 0)
         self.model_name_edit = QLineEdit()
         self.model_name_edit.setPlaceholderText("CLI 订阅留空即用默认旗舰模型")
-        grid.addWidget(self.model_name_edit, 1, 1, 1, 2)
+        grid.addWidget(self.model_name_edit, 2, 1, 1, 2)
 
-        grid.addWidget(QLabel("Base URL"), 1, 3)
+        grid.addWidget(QLabel("Base URL"), 2, 3)
         self.base_url_edit = QLineEdit()
         self.base_url_edit.setPlaceholderText("OpenAI兼容或 Ollama 地址，订阅与 Gemini 留空")
-        grid.addWidget(self.base_url_edit, 1, 4, 1, 4)
+        grid.addWidget(self.base_url_edit, 2, 4, 1, 4)
 
-        grid.addWidget(QLabel("麦增益"), 2, 0)
+        grid.addWidget(QLabel("麦增益"), 3, 0)
         self.gain_spin = QDoubleSpinBox()
         self.gain_spin.setRange(0.5, 6.0)
         self.gain_spin.setSingleStep(0.5)
@@ -500,22 +508,22 @@ class MinimalConsoleWindow(QMainWindow):
         self.gain_spin.setSuffix("x")
         self.gain_spin.setValue(self.cfg.voice.mic_gain)
         self.gain_spin.valueChanged.connect(self._on_gain_changed)
-        grid.addWidget(self.gain_spin, 2, 1)
+        grid.addWidget(self.gain_spin, 3, 1)
 
-        grid.addWidget(QLabel("实时音量"), 2, 2)
+        grid.addWidget(QLabel("实时音量"), 3, 2)
         self.mic_level_bar = QProgressBar()
         self.mic_level_bar.setRange(0, 100)
         self.mic_level_bar.setValue(0)
         self.mic_level_bar.setTextVisible(False)
         self.mic_level_bar.setFixedHeight(12)
-        grid.addWidget(self.mic_level_bar, 2, 3, 1, 5)
+        grid.addWidget(self.mic_level_bar, 3, 3, 1, 5)
 
         grid.setColumnStretch(1, 2)
         grid.setColumnStretch(4, 2)
         grid.setColumnStretch(5, 2)
         grid.setColumnStretch(7, 2)
         cfg_vbox.addLayout(grid)
-        self._on_provider_index_changed(self.provider_combo.currentIndex())
+        self._refresh_detected_providers(initial=True)
         vbox.addWidget(cfg_card)
 
         # Card 2: Command center & safety limits
@@ -601,18 +609,59 @@ class MinimalConsoleWindow(QMainWindow):
         self.log_view.setPlaceholderText("执行日志与实时识别记录将在这里显示...")
         vbox.addWidget(self.log_view, 1)
 
+    def _refresh_detected_providers(self, initial: bool = False) -> None:
+        statuses = detect_available_providers(self.cfg)
+        self._provider_statuses = {st.key: st for st in statuses}
+        preferred = self.cfg.active_provider if initial else self._current_provider()
+        if preferred not in self._provider_statuses or (
+            initial and not self._provider_statuses[preferred].available
+        ):
+            first_ready = next((st.key for st in statuses if st.available), preferred)
+            preferred = first_ready
+
+        self.provider_combo.blockSignals(True)
+        self.provider_combo.clear()
+        for st in statuses:
+            self.provider_combo.addItem(st.dropdown_label, st.key)
+        pidx = self.provider_combo.findData(preferred)
+        if pidx >= 0:
+            self.provider_combo.setCurrentIndex(pidx)
+        self.provider_combo.blockSignals(False)
+        self._on_provider_index_changed(self.provider_combo.currentIndex())
+        if not initial:
+            ready_cnt = sum(1 for s in statuses if s.available)
+            self._append_log(f"[环境检测] 已重新扫描本机环境，共发现 {ready_cnt} 个立即可用的大脑。")
+
     def _current_provider(self) -> str:
         return str(self.provider_combo.currentData() or "gemini_flash")
 
     def _on_provider_index_changed(self, _index: int) -> None:
         provider = self._current_provider()
+        st = self._provider_statuses.get(provider)
         pcfg = self.cfg.providers.get(provider)
         if pcfg is not None:
             model = pcfg.model
-            if provider == "openai_compat" and not model:
+            if not model and st is not None and st.detected_model:
+                model = st.detected_model
+            elif provider == "openai_compat" and not model:
                 model = "qwen-vl-max"
             self.model_name_edit.setText(model)
             self.base_url_edit.setText(pcfg.base_url)
+        if st is not None:
+            prefix = "✓ 当前可用 · " if st.available else "○ 待配置 · "
+            self.quota_note_label.setText(f"{prefix}{st.quota_note}")
+            if st.available:
+                self.quota_note_label.setStyleSheet(
+                    "color: #93c5fd; background-color: rgba(30, 58, 138, 45); "
+                    "border: 1px solid rgba(56, 189, 248, 48); border-radius: 8px; "
+                    "padding: 5px 9px; font-size: 11px;"
+                )
+            else:
+                self.quota_note_label.setStyleSheet(
+                    "color: #fcd34d; background-color: rgba(120, 53, 15, 45); "
+                    "border: 1px solid rgba(251, 191, 36, 55); border-radius: 8px; "
+                    "padding: 5px 9px; font-size: 11px;"
+                )
 
     def _on_gain_changed(self, val: float) -> None:
         self.cfg.voice.mic_gain = float(val)

@@ -19,12 +19,28 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from skydive.adapters.cli_adapter import _build_cli_command, _extract_codex_thread_id
+from skydive.core.config import load_config
 from skydive.core.coords import VirtualBounds
+from skydive.core.env_detect import detect_available_providers
 from skydive.core.vision_aid import annotate_frame_for_model
 from skydive.pal.interfaces import FrameData
 
 
 class TestSkydiveParityUpgrades(unittest.TestCase):
+    def test_env_detect_returns_sorted_providers_with_quota_notes(self) -> None:
+        cfg = load_config(ROOT / "config.example.json")
+        statuses = detect_available_providers(cfg)
+        keys = [s.key for s in statuses]
+        for expected in ("cli_codex", "cli_gemini", "cli_claude", "cli_agy", "gemini_flash", "ollama"):
+            self.assertIn(expected, keys)
+        # Available providers must be sorted before unavailable ones
+        seen_unavailable = False
+        for st in statuses:
+            self.assertTrue(st.quota_note)
+            if not st.available:
+                seen_unavailable = True
+            else:
+                self.assertFalse(seen_unavailable)
     def test_vision_aid_overlays_ruler_and_miss_ring(self) -> None:
         buf = io.BytesIO()
         Image.new("RGB", (640, 360), (20, 30, 45)).save(buf, format="JPEG")

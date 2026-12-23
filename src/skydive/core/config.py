@@ -134,6 +134,7 @@ def load_config(path: Path | None = None) -> AppConfig:
                 "cli_agy": ProviderConfig(model=""),
                 "cli_gemini": ProviderConfig(model=""),
                 "cli_codex": ProviderConfig(model=""),
+                "cli_claude": ProviderConfig(model=""),
                 "openai_compat": ProviderConfig(
                     model="qwen-vl-max",
                     secret_name="OPENAI_COMPAT_API_KEY",
@@ -168,7 +169,7 @@ def load_config(path: Path | None = None) -> AppConfig:
                 secret_name=str(pdata.get("secret_name", "")),
                 base_url=str(pdata.get("base_url", "")),
             )
-    for cli_key in ("cli_codex", "cli_gemini", "cli_agy"):
+    for cli_key in ("cli_codex", "cli_gemini", "cli_claude", "cli_agy"):
         providers.setdefault(cli_key, ProviderConfig(model=""))
 
     return AppConfig(

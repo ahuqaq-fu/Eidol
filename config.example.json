@@ -32,6 +32,12 @@
       "secret_name": "",
       "base_url": ""
     },
+    "cli_claude": {
+      "model": "",
+      "api_version": "",
+      "secret_name": "",
+      "base_url": ""
+    },
     "openai_compat": {
       "model": "qwen-vl-max",
       "api_version": "",

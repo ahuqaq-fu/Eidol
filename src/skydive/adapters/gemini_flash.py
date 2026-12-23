@@ -33,6 +33,10 @@ class GeminiFlashAdapter(StepModelAdapter):
         self.model_name = model or "gemini-3-flash-preview"
         http_opts = types.HttpOptions(api_version=api_version) if api_version else None
         self._client = genai.Client(api_key=api_key, http_options=http_opts)
+        self._turns: list[tuple[str, str]] = []
+
+    def reset_session(self) -> None:
+        self._turns.clear()
 
     async def next_plan(
         self,
@@ -57,10 +61,18 @@ class GeminiFlashAdapter(StepModelAdapter):
             ]
             context_lines.append("可见控件参考(优先用center坐标):\n" + "\n".join(hints))
 
-        parts: list = [types.Part.from_bytes(data=frame.jpeg_bytes, mime_type="image/jpeg")]
+        user_prompt = "\n\n".join(context_lines)
+        contents: list = []
+        # Include recent task turns for true multi-turn continuity (text-only for past turns to stay fast)
+        for prev_user, prev_model in self._turns[-4:]:
+            contents.append(types.Content(role="user", parts=[types.Part.from_text(text=prev_user)]))
+            contents.append(types.Content(role="model", parts=[types.Part.from_text(text=prev_model)]))
+
+        curr_parts: list = [types.Part.from_bytes(data=frame.jpeg_bytes, mime_type="image/jpeg")]
         if audio_wav:
-            parts.append(types.Part.from_bytes(data=audio_wav, mime_type="audio/wav"))
-        parts.append("\n\n".join(context_lines))
+            curr_parts.append(types.Part.from_bytes(data=audio_wav, mime_type="audio/wav"))
+        curr_parts.append(types.Part.from_text(text=user_prompt))
+        contents.append(types.Content(role="user", parts=curr_parts))
 
         def _make_cfg(*, with_thinking: bool) -> types.GenerateContentConfig:
             kwargs: dict = {
@@ -80,7 +92,7 @@ class GeminiFlashAdapter(StepModelAdapter):
         try:
             response = await self._client.aio.models.generate_content(
                 model=active_model,
-                contents=parts,
+                contents=contents,
                 config=gen_cfg,
             )
         except Exception as exc:
@@ -89,7 +101,7 @@ class GeminiFlashAdapter(StepModelAdapter):
             if "thinking" in err_str.lower() or "400" in err_str:
                 response = await self._client.aio.models.generate_content(
                     model=active_model,
-                    contents=parts,
+                    contents=contents,
                     config=_make_cfg(with_thinking=False),
                 )
             # Auto-fallback to fast lite model when daily free-tier Flash quota hits 429.
@@ -98,7 +110,7 @@ class GeminiFlashAdapter(StepModelAdapter):
                 active_model = "gemini-3.1-flash-lite-preview"
                 response = await self._client.aio.models.generate_content(
                     model=active_model,
-                    contents=parts,
+                    contents=contents,
                     config=_make_cfg(with_thinking=True),
                 )
             else:
@@ -106,6 +118,7 @@ class GeminiFlashAdapter(StepModelAdapter):
 
         raw_text = response.text or ""
         plan = parse_action_payload(raw_text)
+        self._turns.append((user_prompt[:500], raw_text[:600]))
 
         usage = getattr(response, "usage_metadata", None)
         if usage is not None:
