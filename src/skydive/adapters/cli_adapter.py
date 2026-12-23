@@ -19,6 +19,48 @@ from skydive.core.protocol import ActionPlan, parse_action_payload
 from skydive.pal.interfaces import FrameData, UIElement
 
 
+def _find_native_codex_exe() -> str | None:
+    if sys.platform != "win32":
+        return None
+    appdata = os.environ.get("APPDATA", "")
+    if not appdata:
+        return None
+    candidate = (
+        Path(appdata)
+        / "npm"
+        / "node_modules"
+        / "@openai"
+        / "codex"
+        / "vendor"
+        / "x86_64-pc-windows-msvc"
+        / "bin"
+        / "codex.exe"
+    )
+    return str(candidate) if candidate.exists() else None
+
+
+def _kill_process_tree(proc: asyncio.subprocess.Process) -> None:
+    if proc.returncode is not None:
+        return
+    try:
+        if sys.platform == "win32" and proc.pid:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                timeout=3.0,
+                check=False,
+            )
+        else:
+            proc.kill()
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
 def _build_cli_command(
     cli_tool: str,
     model: str,
@@ -28,12 +70,14 @@ def _build_cli_command(
     output_file: Path | None = None,
 ) -> tuple[list[str], str | None]:
     tool = cli_tool.strip().lower()
-    exe = (
-        shutil.which(tool)
-        or shutil.which(f"{tool}.exe")
-        or shutil.which(f"{tool}.cmd")
-        or shutil.which(f"{tool}.ps1")
-    )
+    exe = _find_native_codex_exe() if tool == "codex" else None
+    if not exe:
+        exe = (
+            shutil.which(tool)
+            or shutil.which(f"{tool}.exe")
+            or shutil.which(f"{tool}.cmd")
+            or shutil.which(f"{tool}.ps1")
+        )
     if not exe:
         raise RuntimeError(f"本机未找到 CLI 工具 '{cli_tool}'，请确认已安装并在 PATH 中。")
 
@@ -63,12 +107,19 @@ def _build_cli_command(
             "exec",
             "--skip-git-repo-check",
             "--ephemeral",
+            "--ignore-user-config",
+            "--no-read-memories",
+            "--no-subagents",
+            "--web-search",
+            "disabled",
             "--sandbox",
             "read-only",
             "--color",
             "never",
             "--effort",
             "low",
+            "--reasoning-summary",
+            "none",
         ]
         if shot_path is not None:
             cmd += ["-i", str(shot_path)]
@@ -143,12 +194,12 @@ class LocalCLIAdapter(StepModelAdapter):
             try:
                 stdout_b, stderr_b = await asyncio.wait_for(
                     proc.communicate(stdin_data.encode("utf-8") if stdin_data is not None else None),
-                    timeout=45.0,
+                    timeout=35.0,
                 )
             except (asyncio.CancelledError, asyncio.TimeoutError):
+                _kill_process_tree(proc)
                 try:
-                    proc.kill()
-                    await proc.wait()
+                    await asyncio.wait_for(proc.wait(), timeout=2.0)
                 except Exception:
                     pass
                 raise
