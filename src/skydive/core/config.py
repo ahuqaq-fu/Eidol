@@ -103,6 +103,7 @@ class LoggingConfig:
 class AppConfig:
     mode: str = "auto"  # "auto" | "guide"
     active_provider: str = "gemini_flash"
+    mascot_style: str = "aurora_core"  # "aurora_core" | "winged_pet"
     providers: dict[str, ProviderConfig] = field(default_factory=dict)
     limits: LimitsConfig = field(default_factory=LimitsConfig)
     capture: CaptureConfig = field(default_factory=CaptureConfig)
@@ -175,6 +176,7 @@ def load_config(path: Path | None = None) -> AppConfig:
     return AppConfig(
         mode=str(raw.get("mode", "auto")),
         active_provider=str(raw.get("active_provider", "gemini_flash")),
+        mascot_style=str(raw.get("mascot_style", "aurora_core")),
         providers=providers,
         limits=LimitsConfig(**(raw.get("limits") or {})),
         capture=CaptureConfig(**(raw.get("capture") or {})),

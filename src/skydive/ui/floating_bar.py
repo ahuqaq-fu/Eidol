@@ -67,6 +67,7 @@ class _MascotOrbWidget(QWidget):
         self._level = 0.0
         self._phase = 0.0
         self._spin_angle = 0.0
+        self._style = "aurora_core"  # "aurora_core" | "winged_pet"
 
         # Blink & sleep timers
         self._blink_counter = 0
@@ -92,6 +93,12 @@ class _MascotOrbWidget(QWidget):
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
         self._timer.start()
+
+    def set_style(self, style: str) -> None:
+        self._style = "winged_pet" if style == "winged_pet" else "aurora_core"
+        self.wake_up()
+        self.trigger_click_bounce()
+        self.update()
 
     def wake_up(self) -> None:
         self._last_interact_ts = time.monotonic()
@@ -208,6 +215,111 @@ class _MascotOrbWidget(QWidget):
         self.update()
 
     def paintEvent(self, event) -> None:  # noqa: N802
+        if self._style == "aurora_core":
+            self._paint_aurora_core()
+            return
+        self._paint_winged_pet()
+
+    def _paint_aurora_core(self) -> None:
+        """Sleek futuristic minimalist AI light-core (inspired by ZZZ Fairy aesthetic, 100% original)."""
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        now = time.monotonic()
+        is_speaking = now < self._speaking_until
+        cx, cy = 38.0, 38.0
+
+        bob_y = math.sin(self._phase * (1.8 if is_speaking else 0.9)) * (1.6 if self._sleeping else 1.1)
+        bob_x = math.sin(now * 45.0) * 2.5 * self._error_flash if self._error_flash > 0.15 else 0.0
+
+        # Ambient aurora halo
+        glow = QRadialGradient(QPointF(cx + bob_x, cy + bob_y), 33.0)
+        if self._error_flash > 0.15:
+            glow.setColorAt(0.0, QColor(251, 113, 133, 130))
+        elif self._listening:
+            glow.setColorAt(0.0, QColor(45, 212, 191, int(95 + 115 * self._level)))
+        elif self._active:
+            glow.setColorAt(0.0, QColor(129, 140, 248, 125))
+        else:
+            glow.setColorAt(0.0, QColor(56, 189, 248, 72 if not self._sleeping else 35))
+        glow.setColorAt(0.6, QColor(251, 146, 60, 28 if not self._sleeping else 10))
+        glow.setColorAt(1.0, QColor(0, 0, 0, 0))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QBrush(glow))
+        p.drawEllipse(QPointF(cx + bob_x, cy + bob_y), 33.0, 33.0)
+
+        p.save()
+        p.translate(cx + bob_x, cy + bob_y)
+        p.rotate(self._tilt)
+        p.scale(self._squash_x, self._squash_y)
+
+        # 1) Outer segmented rotating telemetry ring
+        ring_r = 22.5 + (3.2 * self._level if self._listening else 0.7 * math.sin(self._phase))
+        spin = self._spin_angle if self._active else (self._phase * 26.0)
+        conic = QConicalGradient(QPointF(0.0, 0.0), -spin)
+        if self._error_flash > 0.15:
+            conic.setColorAt(0.0, QColor("#fb7185"))
+            conic.setColorAt(0.5, QColor("#f43f5e"))
+            conic.setColorAt(1.0, QColor("#fb7185"))
+        else:
+            conic.setColorAt(0.0, QColor("#38bdf8"))
+            conic.setColorAt(0.32, QColor("#2dd4bf"))
+            conic.setColorAt(0.65, QColor("#fb923c"))
+            conic.setColorAt(0.88, QColor("#c084fc"))
+            conic.setColorAt(1.0, QColor("#38bdf8"))
+
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        outer_pen = QPen(QBrush(conic), 2.4 if not self._sleeping else 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+        p.setPen(outer_pen)
+        outer_rect = QRectF(-ring_r, -ring_r, ring_r * 2, ring_r * 2)
+        p.drawArc(outer_rect, int(-spin * 16), 115 * 16)
+        p.drawArc(outer_rect, int((-spin + 180) * 16), 115 * 16)
+
+        # 2) Dark crystal lens core
+        lens = QRadialGradient(QPointF(-4.0, -5.0), 22.0)
+        lens.setColorAt(0.0, QColor(24, 36, 62, 238))
+        lens.setColorAt(0.75, QColor(10, 15, 28, 244))
+        lens.setColorAt(1.0, QColor(5, 8, 16, 248))
+        p.setPen(QPen(QColor(148, 163, 184, 58), 1.0))
+        p.setBrush(QBrush(lens))
+        p.drawEllipse(QPointF(0.0, 0.0), 17.5, 17.5)
+
+        # 3) Inner dynamic voice-reactive equalizer / optical iris
+        gx = 0.0 if self._sleeping else self._gaze_x * 0.9
+        gy = 0.0 if self._sleeping else self._gaze_y * 0.9
+
+        if self._listening and (is_speaking or self._level > 0.05):
+            # Sleek 5-bar futuristic audio waveform inside the core
+            bar_pen = QPen(QColor("#5eead4"), 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap)
+            p.setPen(bar_pen)
+            for i, bx in enumerate((-8.0, -4.0, 0.0, 4.0, 8.0)):
+                weight = 1.0 - abs(i - 2) * 0.24
+                h = 2.8 + (8.5 * max(self._level, 0.32) * weight) * (0.55 + 0.45 * abs(math.sin(self._phase * 2.4 + i * 1.1)))
+                p.drawLine(QPointF(bx, -h), QPointF(bx, h))
+        elif self._active:
+            # Fast pulsing twin inner scanner rings
+            p.setPen(QPen(QBrush(conic), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            ir = 9.5 + 1.4 * math.sin(self._phase * 2.2)
+            p.drawArc(QRectF(-ir, -ir, ir * 2, ir * 2), int(spin * 2.0 * 16), 210 * 16)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#f0f9ff"))
+            p.drawEllipse(QPointF(gx * 0.4, gy * 0.4), 3.6, 3.6)
+        elif self._sleeping:
+            # Calm dimmed standby horizontal light slit
+            p.setPen(QPen(QColor(125, 211, 252, 130), 2.0, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawLine(QPointF(-6.5, 0.0), QPointF(6.5, 0.0))
+        else:
+            # Signature minimalist glowing optical ring + cursor-tracking focal spark
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QBrush(conic), 2.6))
+            p.drawEllipse(QPointF(gx * 0.45, gy * 0.45), 9.2, 9.2)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#f8fafc"))
+            p.drawEllipse(QPointF(gx * 1.15, gy * 1.15), 3.3, 3.3)
+
+        p.restore()
+
+    def _paint_winged_pet(self) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         now = time.monotonic()
@@ -443,6 +555,7 @@ class FloatingControlBar(QWidget):
     mic_toggled = pyqtSignal(bool)
     stop_clicked = pyqtSignal()
     quick_command_submitted = pyqtSignal(str)
+    style_toggled = pyqtSignal(str)
 
     def __init__(self) -> None:
         super().__init__(None)
@@ -476,7 +589,7 @@ class FloatingControlBar(QWidget):
 
         # 1) Always-visible lively cartoon mascot orb
         self.orb = _MascotOrbWidget(self)
-        self.orb.setToolTip("点一下呼出快捷按钮；按住可任意拖动")
+        self.orb.setToolTip("左键点一下呼出快捷按钮；右键秒切「极光光核 / 极光飞翼」形象；按住可拖动")
         root_row.addWidget(self.orb, 0, Qt.AlignmentFlag.AlignTop)
 
         # Right side container: holds EITHER the sleek speech bubble OR the auto-retracting toolbar
@@ -671,6 +784,9 @@ class FloatingControlBar(QWidget):
 
         self.setMaximumWidth(350)
         self._fit_size()
+
+    def set_mascot_style(self, style: str) -> None:
+        self.orb.set_style(style)
 
     def _fit_size(self) -> None:
         self.drawer.adjustSize()
@@ -870,7 +986,14 @@ class FloatingControlBar(QWidget):
         super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
+        if event.button() == Qt.MouseButton.RightButton:
+            if self.orb.geometry().contains(event.position().toPoint()):
+                new_style = "winged_pet" if self.orb._style == "aurora_core" else "aurora_core"
+                self.orb.set_style(new_style)
+                self.style_toggled.emit(new_style)
+                label = "已切换：极光飞翼" if new_style == "winged_pet" else "已切换：极光光核"
+                self._show_speech_bubble("", label, auto_hide_ms=1800)
+        elif event.button() == Qt.MouseButton.LeftButton:
             if self._dragged:
                 self.orb.set_drag_motion(False)
             elif self.orb.geometry().contains(event.position().toPoint()):

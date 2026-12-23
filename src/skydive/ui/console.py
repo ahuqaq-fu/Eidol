@@ -318,9 +318,11 @@ class MinimalConsoleWindow(QMainWindow):
         self.accessibility = drivers.accessibility
         self.overlay = drivers.overlay
         self.floating_bar = FloatingControlBar()
+        self.floating_bar.set_mascot_style(self.cfg.mascot_style)
         self.floating_bar.toggle_console_clicked.connect(self._toggle_console_visibility)
         self.floating_bar.mic_toggled.connect(self._on_floating_mic_toggled)
         self.floating_bar.stop_clicked.connect(self._stop_task)
+        self.floating_bar.style_toggled.connect(self._on_mascot_style_from_orb)
         self.floating_bar.quick_command_submitted.connect(
             lambda cmd: self._launch_brain_task(instruction=cmd, audio_wav=None)
             if not (self._worker_thread and self._worker_thread.is_alive())
@@ -418,36 +420,7 @@ class MinimalConsoleWindow(QMainWindow):
         vbox.setContentsMargins(16, 14, 16, 14)
         vbox.setSpacing(12)
 
-        # Header: Brand title + quick action pills
-        header = QHBoxLayout()
-        header.setSpacing(10)
-        logo_lbl = QLabel()
-        logo_lbl.setPixmap(self._app_icon.pixmap(32, 32))
-        header.addWidget(logo_lbl)
-
-        title_col = QVBoxLayout()
-        title_col.setSpacing(1)
-        title_lbl = QLabel("SkydiveLocal")
-        title_lbl.setObjectName("brandTitle")
-        sub_lbl = QLabel("桌面视觉与语音直控助手 · 支持本机 GPT Plus / Google Pro 订阅")
-        sub_lbl.setObjectName("brandSub")
-        title_col.addWidget(title_lbl)
-        title_col.addWidget(sub_lbl)
-        header.addLayout(title_col)
-        header.addStretch(1)
-
-        self.secret_btn = QPushButton("🔐 密钥保险箱")
-        self.secret_btn.setToolTip("在 Windows 系统凭据库加密保存 API Key（绝不明文保存）")
-        self.secret_btn.clicked.connect(self._open_secret_dialog)
-        header.addWidget(self.secret_btn)
-
-        bar_btn = QPushButton("✨ 悬浮小精灵")
-        bar_btn.setToolTip("显示或隐藏屏幕顶部的卡通 AI 小精灵")
-        bar_btn.clicked.connect(self._toggle_floating_bar)
-        header.addWidget(bar_btn)
-        vbox.addLayout(header)
-
-        # Card 1: Model & Voice settings (clean grid, zero truncation)
+        # Card 1: Model & Voice settings (clean grid, zero redundant header)
         cfg_card = QFrame()
         cfg_card.setObjectName("card")
         cfg_vbox = QVBoxLayout(cfg_card)
@@ -455,14 +428,25 @@ class MinimalConsoleWindow(QMainWindow):
         cfg_vbox.setSpacing(10)
 
         sec_row = QHBoxLayout()
-        sec1 = QLabel("大脑与语音配置（自动识别本机可用订阅、API 与本地模型）")
+        sec1 = QLabel("大脑与语音配置")
         sec1.setObjectName("sectionTitle")
         sec_row.addWidget(sec1)
         sec_row.addStretch(1)
-        refresh_env_btn = QPushButton("🔄 检测本机模型")
+
+        refresh_env_btn = QPushButton("🔄 检测模型")
         refresh_env_btn.setToolTip("重新扫描本机已登录的 Codex / Gemini / Claude / Antigravity、API Key 与 Ollama")
         refresh_env_btn.clicked.connect(self._refresh_detected_providers)
         sec_row.addWidget(refresh_env_btn)
+
+        self.secret_btn = QPushButton("🔐 密钥")
+        self.secret_btn.setToolTip("在 Windows 系统凭据库加密保存 API Key（绝不明文保存）")
+        self.secret_btn.clicked.connect(self._open_secret_dialog)
+        sec_row.addWidget(self.secret_btn)
+
+        bar_btn = QPushButton("✨ 悬浮球")
+        bar_btn.setToolTip("显示或隐藏屏幕顶部的悬浮形象（右键悬浮球可秒切极光光核 / 极光飞翼）")
+        bar_btn.clicked.connect(self._toggle_floating_bar)
+        sec_row.addWidget(bar_btn)
         cfg_vbox.addLayout(sec_row)
 
         grid = QGridLayout()
@@ -598,6 +582,16 @@ class MinimalConsoleWindow(QMainWindow):
         self.idle_spin.setValue(self.cfg.limits.idle_disconnect_seconds)
         row2.addWidget(self.idle_spin)
 
+        row2.addWidget(QLabel("悬浮形象"))
+        self.mascot_combo = QComboBox()
+        self.mascot_combo.addItem("极光光核 (极简科技)", "aurora_core")
+        self.mascot_combo.addItem("极光飞翼 (灵动萌宠)", "winged_pet")
+        midx = self.mascot_combo.findData(self.cfg.mascot_style)
+        if midx >= 0:
+            self.mascot_combo.setCurrentIndex(midx)
+        self.mascot_combo.currentIndexChanged.connect(self._on_mascot_combo_changed)
+        row2.addWidget(self.mascot_combo)
+
         row2.addStretch(1)
         save_btn = QPushButton("保存配置")
         save_btn.clicked.connect(self._persist_ui_config)
@@ -675,6 +669,21 @@ class MinimalConsoleWindow(QMainWindow):
                     "border: 1px solid rgba(251, 191, 36, 55); border-radius: 8px; "
                     "padding: 5px 9px; font-size: 11px;"
                 )
+
+    def _on_mascot_combo_changed(self, _index: int) -> None:
+        style = str(self.mascot_combo.currentData() or "aurora_core")
+        self.cfg.mascot_style = style
+        self.floating_bar.set_mascot_style(style)
+        save_config(self.cfg, self.config_path)
+
+    def _on_mascot_style_from_orb(self, style: str) -> None:
+        self.cfg.mascot_style = style
+        idx = self.mascot_combo.findData(style)
+        if idx >= 0:
+            self.mascot_combo.blockSignals(True)
+            self.mascot_combo.setCurrentIndex(idx)
+            self.mascot_combo.blockSignals(False)
+        save_config(self.cfg, self.config_path)
 
     def _on_gain_changed(self, val: float) -> None:
         self.cfg.voice.mic_gain = float(val)
