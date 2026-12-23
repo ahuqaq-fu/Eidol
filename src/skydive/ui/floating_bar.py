@@ -235,13 +235,14 @@ class FloatingControlBar(QWidget):
         self.wave.set_state(True, level)
 
     def show_recognizing_text(self, text: str) -> None:
-        """Immediately show live speech-to-text recognition feedback in the expanded panel."""
+        """Immediately show live speech-to-text recognition feedback with 8s auto-collapse guard."""
         self._auto_collapse_timer.stop()
         self.task_title_label.setText("正在识别文字")
         self.current_step_label.setText(f"● {text}")
         self.history_label.hide()
         self.task_panel.show()
         self.adjustSize()
+        self._auto_collapse_timer.start(8000)
 
     def start_task_board(self, instruction: str) -> None:
         """Expand the prominent live progress panel for the active command."""

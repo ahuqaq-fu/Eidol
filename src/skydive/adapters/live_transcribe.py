@@ -135,6 +135,7 @@ class StreamingTranscriber:
         min_speech_frames: int = 2,
         on_level: Callable[[float], None] | None = None,
         on_speech_start: Callable[[], None] | None = None,
+        on_speech_end: Callable[[], None] | None = None,
         on_interim: Callable[[str], None] | None = None,
         on_final: Callable[[str], None] | None = None,
         on_stop_command: Callable[[str], None] | None = None,
@@ -148,6 +149,7 @@ class StreamingTranscriber:
         self.min_speech_frames = max(1, int(min_speech_frames))
         self.on_level = on_level
         self.on_speech_start = on_speech_start
+        self.on_speech_end = on_speech_end
         self.on_interim = on_interim
         self.on_final = on_final
         self.on_stop_command = on_stop_command
@@ -385,18 +387,24 @@ class StreamingTranscriber:
                                 await recv_task
 
                     cleaned = final_text.strip()
+                    dispatched = False
                     if cleaned and self._running:
                         if self._emit_stop_if_matched(cleaned):
-                            continue
-                        if (
+                            dispatched = True
+                        elif (
                             is_meaningful_command(cleaned)
                             and not self._busy_locked
                             and self.on_final is not None
                         ):
                             self.on_final(cleaned)
+                            dispatched = True
+                    if not dispatched and self._running and not self._busy_locked and self.on_speech_end is not None:
+                        self.on_speech_end()
             except Exception as exc:
                 if self._running and self.on_error is not None:
                     self.on_error(str(exc))
+                if self._running and not self._busy_locked and self.on_speech_end is not None:
+                    self.on_speech_end()
                 await asyncio.sleep(0.5)
 
     async def _wait_for_chunk(self, timeout: float = 0.5) -> bytes | None:

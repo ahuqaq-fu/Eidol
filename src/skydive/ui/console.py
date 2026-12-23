@@ -126,6 +126,7 @@ class _UiSignals(QObject):
     mic_level = pyqtSignal(float)
     utterance_ready = pyqtSignal(bytes)
     speech_started = pyqtSignal()
+    speech_ended = pyqtSignal()
     interim_caption = pyqtSignal(str)
     final_transcript = pyqtSignal(str)
     voice_stop_requested = pyqtSignal(str)
@@ -207,6 +208,7 @@ class MinimalConsoleWindow(QMainWindow):
         self._signals.mic_level.connect(self._on_mic_level)
         self._signals.utterance_ready.connect(self._on_utterance_ready)
         self._signals.speech_started.connect(self._on_speech_started)
+        self._signals.speech_ended.connect(self._on_speech_ended)
         self._signals.interim_caption.connect(self._on_interim_caption)
         self._signals.final_transcript.connect(self._on_final_transcript)
         self._signals.voice_stop_requested.connect(self._on_voice_stop_requested)
@@ -464,6 +466,14 @@ class MinimalConsoleWindow(QMainWindow):
         self.floating_bar.show_recognizing_text("正在识别文字，请说完命令...")
         self.instruction_input.setPlaceholderText("正在识别文字...")
 
+    def _on_speech_ended(self) -> None:
+        if self._worker_thread and self._worker_thread.is_alive():
+            return
+        self.floating_bar.collapse_task_panel()
+        if self._stream_transcriber is not None:
+            self.floating_bar.set_running_state(True, "待命 · 请说话")
+        self.instruction_input.setPlaceholderText("输入指令，例如：打开记事本并输入测试文本（双击 Esc 急停）")
+
     def _on_interim_caption(self, text: str) -> None:
         if not text:
             return
@@ -575,6 +585,7 @@ class MinimalConsoleWindow(QMainWindow):
                     vad_rms_threshold=self.cfg.voice.vad_rms_threshold,
                     on_level=lambda lv: self._signals.mic_level.emit(lv),
                     on_speech_start=lambda: self._signals.speech_started.emit(),
+                    on_speech_end=lambda: self._signals.speech_ended.emit(),
                     on_interim=lambda txt: self._signals.interim_caption.emit(txt),
                     on_final=lambda txt: self._signals.final_transcript.emit(txt),
                     on_stop_command=lambda txt: self._signals.voice_stop_requested.emit(txt),
