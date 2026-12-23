@@ -2,7 +2,7 @@
 
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#跨平台说明)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: Custom Source-Available](https://img.shields.io/badge/License-Source--Available%20%7C%20%E6%94%B9%E5%8A%A8%E5%8F%91%E5%B8%83%E9%9C%80%E5%90%8C%E6%84%8F-orange.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/ahuqaq-fu/SkydiveLocal)](https://github.com/ahuqaq-fu/SkydiveLocal/releases)
 
 一个装在本地电脑上的 **桌面语音 + 看屏操控助手**（Skydive 开源平替）。  
@@ -97,6 +97,7 @@ SkydiveLocal/
 └── CHANGELOG.md
 ```
 
-## 开源协议
+## 开源与授权声明
 
-本项目基于 [MIT License](LICENSE) 开源。
+- **开放使用**：本项目源码公开，欢迎个人免费下载使用、研究学习。
+- **借用与改动发布须知**：如需借用本项目代码/设计、进行二次修改后公开发布、重新分发或用于商业用途，**必须事先告知原作者并获得明确同意**（可通过本仓库 Issues 联系），同时须保留原作者署名与协议说明。详情见 [LICENSE](LICENSE)。

@@ -1,21 +1,17 @@
-MIT License
-
+SkydiveLocal Source-Available & Redistribution License
 Copyright (c) 2026 ahuqaq-fu
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+1. 个人使用与学习（Permitted Personal Use & Study）
+   本项目全部源码公开，允许任何个人免费下载、编译、阅读学习以及在个人设备上自用。
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+2. 借用、二次修改与再发布限制（Redistribution & Derivative Works Require Prior Consent）
+   未经原作者（ahuqaq-fu）事先明确告知并获得同意，任何个人或组织不得：
+   - 借用本项目核心代码、界面设计或原创图标进行二次修改后公开发布、二次分发或打包提供下载；
+   - 将本项目或其修改版本用于任何形式的商业用途、收费服务或闭源集成；
+   - 移除、替换本项目的版权与原作者归属声明。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+3. 联系与授权申请（Contact for Permission）
+   如需借用代码、二次改动后公开发布或用于合作/商用，请务必提前通过 GitHub Issues 或联系原作者（https://github.com/ahuqaq-fu/SkydiveLocal）说明用途并取得同意。
+
+4. 免责声明（Disclaimer）
+   本软件按“现状”提供，不附带任何明示或暗示的担保。使用者在自行操作桌面及接入第三方模型服务时，应遵守相关平台条款并自行承担使用风险。
