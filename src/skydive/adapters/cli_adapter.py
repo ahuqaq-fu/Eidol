@@ -19,7 +19,14 @@ from skydive.core.protocol import ActionPlan, parse_action_payload
 from skydive.pal.interfaces import FrameData, UIElement
 
 
-def _build_cli_command(cli_tool: str, model: str, prompt: str) -> tuple[list[str], str | None]:
+def _build_cli_command(
+    cli_tool: str,
+    model: str,
+    prompt: str,
+    *,
+    shot_path: Path | None = None,
+    output_file: Path | None = None,
+) -> tuple[list[str], str | None]:
     tool = cli_tool.strip().lower()
     exe = (
         shutil.which(tool)
@@ -52,9 +59,24 @@ def _build_cli_command(cli_tool: str, model: str, prompt: str) -> tuple[list[str
             cmd += ["--model", model]
         return cmd, prompt
     if tool == "codex":
-        cmd = base + ["exec", "-"]
+        cmd = base + [
+            "exec",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "--sandbox",
+            "read-only",
+            "--color",
+            "never",
+            "--effort",
+            "low",
+        ]
+        if shot_path is not None:
+            cmd += ["-i", str(shot_path)]
+        if output_file is not None:
+            cmd += ["-o", str(output_file)]
         if model:
             cmd += ["-m", model]
+        cmd += ["-"]
         return cmd, prompt
     return base, prompt
 
@@ -98,7 +120,14 @@ class LocalCLIAdapter(StepModelAdapter):
             lines.append("请严格只输出一个合法 JSON 对象，不要调用多余工具或输出额外解释。")
             prompt = "\n\n".join(lines)
 
-            cmd, stdin_data = _build_cli_command(self.cli_tool, self.model_name, prompt)
+            out_file = Path(tmp) / "codex_last.txt"
+            cmd, stdin_data = _build_cli_command(
+                self.cli_tool,
+                self.model_name,
+                prompt,
+                shot_path=shot_path,
+                output_file=out_file if self.cli_tool == "codex" else None,
+            )
             env = os.environ.copy()
             env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
             creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
@@ -123,7 +152,11 @@ class LocalCLIAdapter(StepModelAdapter):
                 except Exception:
                     pass
                 raise
-            output = (stdout_b.decode("utf-8", errors="ignore") if stdout_b else "").strip()
+            output = ""
+            if self.cli_tool == "codex" and out_file.exists():
+                output = out_file.read_text(encoding="utf-8", errors="ignore").strip()
+            if not output:
+                output = (stdout_b.decode("utf-8", errors="ignore") if stdout_b else "").strip()
             if not output:
                 err = (stderr_b.decode("utf-8", errors="ignore") if stderr_b else "").strip()
                 raise RuntimeError(f"CLI ({self.cli_tool}) 无输出 (code={proc.returncode}): {err[:240]}")

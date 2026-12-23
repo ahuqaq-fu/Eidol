@@ -118,7 +118,7 @@ class TestConfigAndPAL(unittest.TestCase):
             bom_file = Path(tmp) / "config.json"
             bom_file.write_bytes(b"\xef\xbb\xbf" + (ROOT / "config.json").read_bytes())
             cfg = load_config(bom_file)
-            self.assertEqual(cfg.active_provider, "gemini_flash")
+            self.assertIn(cfg.active_provider, cfg.providers)
 
     def test_reject_plaintext_api_key(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

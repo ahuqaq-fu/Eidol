@@ -36,4 +36,8 @@ def create_step_adapter(cfg: AppConfig, provider_name: str | None = None) -> Ste
         return LocalCLIAdapter(cli_tool="agy", model=pcfg.model)
     if name == "cli_gemini":
         return LocalCLIAdapter(cli_tool="gemini", model=pcfg.model)
+    if name == "cli_codex":
+        return LocalCLIAdapter(cli_tool="codex", model=pcfg.model)
+    if name == "cli_claude":
+        return LocalCLIAdapter(cli_tool="claude", model=pcfg.model)
     raise ValueError(f"不支持的模型提供方: {name}")
