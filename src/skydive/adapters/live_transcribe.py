@@ -257,9 +257,8 @@ class StreamingTranscriber:
             if self.on_level is not None:
                 self.on_level(min(1.0, rms / 3500.0))
 
-            # Use a slightly higher VAD gate while acting so keyboard clicks don't trigger false connects,
-            # while still letting a clear human "停止 / 停止运行" cut through immediately.
-            active_threshold = self.vad_rms_threshold * 1.25 if self._busy_locked else self.vad_rms_threshold
+            # Keep full sensitivity while busy so "停止 / 停止运行" cuts through immediately.
+            active_threshold = self.vad_rms_threshold
             now = time.monotonic()
             if rms >= active_threshold:
                 self._last_voice_ts = now

@@ -256,6 +256,40 @@ class TestStep4Engine(unittest.TestCase):
             res2 = asyncio.run(engine2.run("测试费用熔断"))
             self.assertEqual(res2.status, "fused")
 
+    def test_instant_cancel_during_slow_model_call(self) -> None:
+        import threading
+        import time
+
+        class _SlowAdapter(StepModelAdapter):
+            provider_name = "slow"
+            model_name = "slow-1"
+
+            async def next_plan(self, **kwargs) -> ActionPlan:
+                await asyncio.sleep(10.0)
+                return ActionPlan(thought="too late", actions=[Action(type=ActionType.DONE)])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = SteppedEngine(
+                cfg=self._base_cfg("auto"),
+                capturer=_FakeCapturer(),
+                executor=_FakeExecutor(),
+                overlay=None,
+                stop_hook=None,
+                adapter=_SlowAdapter(),
+                base_dir=Path(tmp),
+            )
+
+            def trigger_from_other_thread() -> None:
+                time.sleep(0.08)
+                engine.request_stop("voice_stop:停止运行")
+
+            t0 = time.perf_counter()
+            threading.Thread(target=trigger_from_other_thread, daemon=True).start()
+            res = asyncio.run(engine.run("慢任务"))
+            elapsed = time.perf_counter() - t0
+            self.assertEqual(res.status, "stopped")
+            self.assertLess(elapsed, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

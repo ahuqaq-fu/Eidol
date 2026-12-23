@@ -1,20 +1,15 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_submodules
-from PyInstaller.utils.hooks import collect_all
 
-datas = []
-binaries = []
-hiddenimports = ['keyring.backends.Windows', 'win32ctypes.pywin32']
+hiddenimports = ['keyring.backends.Windows', 'win32ctypes.pywin32', 'uiautomation', 'comtypes']
 hiddenimports += collect_submodules('keyring')
-tmp_ret = collect_all('sounddevice')
-datas += tmp_ret[0]; binaries += tmp_ret[1]; hiddenimports += tmp_ret[2]
 
 
 a = Analysis(
     ['src/skydive/launcher.py'],
     pathex=['src'],
-    binaries=binaries,
-    datas=datas,
+    binaries=[],
+    datas=[],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},

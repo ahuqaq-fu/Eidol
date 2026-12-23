@@ -110,12 +110,12 @@ class TestStep5AudioAndLive(unittest.TestCase):
         audio.clear_playback()
         self.assertTrue(audio._play_queue.empty())
 
-        # Native 48kHz -> 16kHz resample + 2x gain works accurately on real AC sine audio.
-        t = np.linspace(0.0, 0.1, 4800, endpoint=False)
-        raw_48k = np.rint(1000.0 * np.sqrt(2.0) * np.sin(2.0 * np.pi * 440.0 * t)).astype(np.int16).tobytes()
-        resampled, rms = resample_and_gain_pcm16(raw_48k, src_rate=48000, dst_rate=16000, gain=2.0)
+        # Native 48kHz -> 16kHz resample + 2x gain works accurately on AC speech wave.
+        t = np.arange(4800, dtype=np.float32) / 48000.0
+        wave_48k = (1000.0 * np.sqrt(2.0) * np.sin(2.0 * np.pi * 440.0 * t)).astype(np.int16).tobytes()
+        resampled, rms = resample_and_gain_pcm16(wave_48k, src_rate=48000, dst_rate=16000, gain=2.0)
         self.assertEqual(len(resampled), 1600 * 2)
-        self.assertAlmostEqual(rms, 2000.0, delta=60.0)
+        self.assertAlmostEqual(rms, 2000.0, delta=40.0)
 
         # VoiceCommandListener utterance segmentation & task-lock protection
         listener = VoiceCommandListener(trigger_mode="vad", vad_rms_threshold=180.0, silence_commit_sec=0.5, min_speech_sec=0.2)

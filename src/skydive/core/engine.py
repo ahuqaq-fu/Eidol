@@ -10,6 +10,7 @@ Orchestrates:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import subprocess
 import sys
@@ -144,11 +145,16 @@ class SteppedEngine:
 
         self._stop_reason: str | None = None
         self._stop_event = asyncio.Event()
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     def request_stop(self, reason: str = "manual_stop") -> None:
         if not self._stop_reason:
             self._stop_reason = reason
-        self._stop_event.set()
+        loop = self._loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(self._stop_event.set)
+        else:
+            self._stop_event.set()
 
     def _emit_status(self, text: str, tracker: TaskBudgetTracker) -> None:
         if self.on_status is not None:
@@ -259,8 +265,9 @@ class SteppedEngine:
         consecutive_errors = 0
 
         loop = asyncio.get_running_loop()
+        self._loop = loop
         if self.stop_hook is not None:
-            self.stop_hook.start(lambda reason: loop.call_soon_threadsafe(self.request_stop, reason))
+            self.stop_hook.start(self.request_stop)
 
         self.logger.log_event("task_start", instruction=instruction, mode=mode.value, provider=self.adapter.provider_name)
         self._emit_status("任务启动", tracker)
@@ -295,14 +302,31 @@ class SteppedEngine:
                     ui_elements = await asyncio.to_thread(self.accessibility.query_visible, 35)
 
                 try:
-                    plan = await self.adapter.next_plan(
-                        instruction=instruction,
-                        frame=frame,
-                        mode=mode.value,
-                        history=history,
-                        ui_elements=ui_elements,
-                        audio_wav=audio_wav if tracker.snapshot.steps == 0 else None,
+                    plan_task = asyncio.create_task(
+                        self.adapter.next_plan(
+                            instruction=instruction,
+                            frame=frame,
+                            mode=mode.value,
+                            history=history,
+                            ui_elements=ui_elements,
+                            audio_wav=audio_wav if tracker.snapshot.steps == 0 else None,
+                        )
                     )
+                    stop_task = asyncio.create_task(self._stop_event.wait())
+                    done, pending = await asyncio.wait(
+                        {plan_task, stop_task},
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                    for p in pending:
+                        p.cancel()
+                        with contextlib.suppress(asyncio.CancelledError, Exception):
+                            await p
+                    if stop_task in done and self._stop_event.is_set():
+                        msg = f"已急停 ({self._stop_reason})"
+                        self.logger.log_event("task_stopped", reason=self._stop_reason)
+                        self._emit_status(msg, tracker)
+                        return RunResult("stopped", msg, tracker.snapshot)
+                    plan = plan_task.result()
                     consecutive_errors = 0
                 except (ProtocolError, Exception) as exc:
                     consecutive_errors += 1
@@ -394,8 +418,10 @@ class SteppedEngine:
                     # Guide mode shows hint once per turn and waits for next user instruction.
                     return RunResult("done", "已在屏幕上标注指引区域", tracker.snapshot)
 
-                await asyncio.sleep(0.25)
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self._stop_event.wait(), timeout=0.25)
         finally:
+            self._loop = None
             if self.stop_hook is not None:
                 self.stop_hook.stop()
             if self.overlay is not None and mode == RunMode.AUTO:
