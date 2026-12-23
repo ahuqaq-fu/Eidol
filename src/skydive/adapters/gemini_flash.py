@@ -11,6 +11,9 @@ from skydive.core.safety import estimate_cost_usd
 from skydive.pal.interfaces import FrameData, UIElement
 
 
+_QUOTA_EXHAUSTED_MODELS: set[str] = set()
+
+
 class GeminiFlashAdapter(StepModelAdapter):
     """High-speed multimodal adapter supporting Gemini 3 Flash / 3.1 Flash Lite / Gemini 4."""
 
@@ -71,6 +74,8 @@ class GeminiFlashAdapter(StepModelAdapter):
             return types.GenerateContentConfig(**kwargs)
 
         active_model = self.model_name
+        if active_model in _QUOTA_EXHAUSTED_MODELS and active_model != "gemini-3.1-flash-lite-preview":
+            active_model = "gemini-3.1-flash-lite-preview"
         gen_cfg = _make_cfg(with_thinking=True)
         try:
             response = await self._client.aio.models.generate_content(
@@ -89,6 +94,7 @@ class GeminiFlashAdapter(StepModelAdapter):
                 )
             # Auto-fallback to fast lite model when daily free-tier Flash quota hits 429.
             elif "429" in err_str and active_model != "gemini-3.1-flash-lite-preview":
+                _QUOTA_EXHAUSTED_MODELS.add(active_model)
                 active_model = "gemini-3.1-flash-lite-preview"
                 response = await self._client.aio.models.generate_content(
                     model=active_model,

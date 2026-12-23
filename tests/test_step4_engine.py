@@ -290,6 +290,21 @@ class TestStep4Engine(unittest.TestCase):
             self.assertEqual(res.status, "stopped")
             self.assertLess(elapsed, 1.0)
 
+    def test_fast_path_ping_replies_instantly_without_calling_model(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            engine = SteppedEngine(
+                cfg=self._base_cfg("auto"),
+                capturer=_FakeCapturer(),
+                executor=_FakeExecutor(),
+                overlay=None,
+                stop_hook=None,
+                adapter=_ScriptedAdapter([]),  # Would crash if called!
+                base_dir=Path(tmp),
+            )
+            res = asyncio.run(engine.run("能听到说话吗？"))
+            self.assertEqual(res.status, "done")
+            self.assertIn("听到了", res.message)
+
 
 if __name__ == "__main__":
     unittest.main()

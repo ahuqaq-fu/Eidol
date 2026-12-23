@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 import subprocess
 import sys
 import time
@@ -106,6 +107,61 @@ def find_windows_app_shortcut(app_name: str) -> Path | None:
                 if kw in stem and partial_match is None:
                     partial_match = lnk
     return exact_match or partial_match
+
+
+_PING_PHRASES = (
+    "能听到", "听得到", "听得见", "在吗", "你在吗", "你好", "哈喽", "喂喂",
+)
+_SIMPLE_OPEN_RE = re.compile(
+    r"^(?:请|帮我|给我|麻烦|快|直接)?打开(?:一下|我的)?(.+?)$"
+)
+_MULTI_STEP_HINTS = ("并", "然后", "再", "搜索", "搜", "发", "点", "看", "输", "写", "找", "查", "关")
+_QUICK_SITES: dict[str, str] = {
+    "哔哩哔哩": "https://www.bilibili.com",
+    "b站": "https://www.bilibili.com",
+    "百度": "https://www.baidu.com",
+    "淘宝": "https://www.taobao.com",
+    "知乎": "https://www.zhihu.com",
+    "抖音": "https://www.douyin.com",
+    "github": "https://github.com",
+    "youtube": "https://www.youtube.com",
+}
+
+
+def try_local_fast_path(instruction: str) -> tuple[str, str] | None:
+    """Handle trivial ping / single-app open commands in <50ms without calling any LLM.
+
+    Returns (action_kind, payload_or_reply) or None to fall through to the AI model.
+    """
+    raw = (instruction or "").strip()
+    cleaned = re.sub(r"[，。！？、,.!?\s]+", "", raw).lower()
+    if not cleaned:
+        return None
+
+    # 1) Conversational mic check / greeting -> instant reply
+    if len(cleaned) <= 12 and any(p in cleaned for p in _PING_PHRASES):
+        return ("reply", "听到了！请直接说你要我做什么。")
+
+    # 2) Simple single-step "打开XX" (no follow-up actions)
+    if not any(h in cleaned for h in _MULTI_STEP_HINTS):
+        m = _SIMPLE_OPEN_RE.match(cleaned)
+        if m:
+            target = m.group(1).strip()
+            if not target:
+                return None
+            # Explicit website
+            if target.endswith(("网站", "网页", "官网")):
+                site_key = re.sub(r"(?:网站|网页|官网)$", "", target).strip()
+                if site_key in _QUICK_SITES:
+                    return ("open_url", _QUICK_SITES[site_key])
+                return None
+            # Local installed app / system shortcut
+            app_key = re.sub(r"(?:客户端|软件|应用|程序)$", "", target).strip()
+            if app_key in _APP_SHORTCUTS:
+                return ("open_app", app_key)
+            if find_windows_app_shortcut(target) is not None:
+                return ("open_app", target)
+    return None
 
 
 @dataclass(slots=True)
@@ -270,7 +326,28 @@ class SteppedEngine:
             self.stop_hook.start(self.request_stop)
 
         self.logger.log_event("task_start", instruction=instruction, mode=mode.value, provider=self.adapter.provider_name)
-        self._emit_status("任务启动", tracker)
+
+        # Ultra-fast local path (<50ms) for mic checks and single-step app/site opens.
+        if instruction and mode == RunMode.AUTO:
+            fast = try_local_fast_path(instruction)
+            if fast is not None:
+                kind, payload = fast
+                if kind == "reply":
+                    self.logger.log_event("fast_reply", message=payload)
+                    self._emit_status(payload, tracker)
+                    return RunResult("done", payload, tracker.snapshot)
+                if kind == "open_url":
+                    self._emit_status(f"秒开网页：{payload}", tracker)
+                    webbrowser.open(payload)
+                    self.logger.log_event("fast_open_url", url=payload)
+                    return RunResult("done", f"已打开网页：{payload}", tracker.snapshot)
+                if kind == "open_app":
+                    self._emit_status(f"秒开软件：{payload}", tracker)
+                    summary = self._execute_single_action(Action(type=ActionType.OPEN_APP, app_name=payload), mode)
+                    self.logger.log_event("fast_open_app", app=payload, summary=summary)
+                    return RunResult("done", summary, tracker.snapshot)
+
+        self._emit_status("正在看屏分析...", tracker)
 
         try:
             while True:
@@ -294,12 +371,15 @@ class SteppedEngine:
                     return RunResult("privacy_blocked", msg, tracker.snapshot)
 
                 step_t0 = time.perf_counter()
+                self._emit_status(f"第 {tracker.snapshot.steps + 1} 步：正在看屏...", tracker)
                 frame = await asyncio.to_thread(self.capturer.capture)
                 self.logger.maybe_save_debug_screenshot(frame.jpeg_bytes, f"step{tracker.snapshot.steps + 1}")
 
                 ui_elements = None
                 if self.accessibility is not None and self.accessibility.is_available():
                     ui_elements = await asyncio.to_thread(self.accessibility.query_visible, 35)
+
+                self._emit_status(f"第 {tracker.snapshot.steps + 1} 步：大脑思考中...", tracker)
 
                 try:
                     plan_task = asyncio.create_task(
