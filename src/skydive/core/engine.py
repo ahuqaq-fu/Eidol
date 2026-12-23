@@ -515,7 +515,10 @@ class SteppedEngine:
                         continue
 
                     elapsed_ms = round((time.perf_counter() - step_t0) * 1000, 1)
-                    history.append(summary)
+                    if history and history[-1] == summary:
+                        history.append(f"[防原地打转提醒] 刚才已重复执行过「{summary}」，若界面未变化请换坐标或换操作方式！")
+                    else:
+                        history.append(summary)
                     if mode == RunMode.AUTO and action.type != ActionType.WAIT:
                         executed_steps.append(summary)
                     self.logger.log_event(

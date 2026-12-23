@@ -274,8 +274,9 @@ class MinimalConsoleWindow(QMainWindow):
         screen = QApplication.primaryScreen()
         if screen is not None:
             geo = screen.availableGeometry()
-            x = geo.right() - self.floating_bar.width() - 24
-            y = geo.top() + 20
+            # Place top-center so it never covers top-right window close/minimize buttons.
+            x = geo.left() + (geo.width() - self.floating_bar.width()) // 2
+            y = geo.top() + 12
             self.floating_bar.move(max(geo.left() + 12, x), y)
 
     def show_with_floating_bar(self) -> None:

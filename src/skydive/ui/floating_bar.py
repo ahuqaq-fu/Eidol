@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import math
 
 from PyQt6.QtCore import QPoint, Qt, QTimer, pyqtSignal
@@ -226,6 +227,15 @@ class FloatingControlBar(QWidget):
 
         self.setFixedWidth(360)
         self.adjustSize()
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        # Hide the floating bar from screen captures (WDA_EXCLUDEFROMCAPTURE = 0x11)
+        # so the AI never mistakes the red stop button for an app's close button.
+        try:
+            ctypes.windll.user32.SetWindowDisplayAffinity(int(self.winId()), 0x00000011)
+        except Exception:
+            pass
 
     def _on_mic(self, checked: bool) -> None:
         self.mic_btn.setText("🔊" if checked else "🎙")
