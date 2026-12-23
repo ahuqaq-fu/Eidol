@@ -390,7 +390,13 @@ class SteppedEngine:
 
                 ui_elements = None
                 if self.accessibility is not None and self.accessibility.is_available():
-                    ui_elements = await asyncio.to_thread(self.accessibility.query_visible, 35)
+                    try:
+                        ui_elements = await asyncio.wait_for(
+                            asyncio.to_thread(self.accessibility.query_visible, 35),
+                            timeout=0.8,
+                        )
+                    except (asyncio.TimeoutError, Exception):
+                        ui_elements = None
 
                 self._emit_status(f"第 {tracker.snapshot.steps + 1} 步：大脑思考中...", tracker)
 
@@ -408,12 +414,15 @@ class SteppedEngine:
                     stop_task = asyncio.create_task(self._stop_event.wait())
                     done, pending = await asyncio.wait(
                         {plan_task, stop_task},
+                        timeout=25.0,
                         return_when=asyncio.FIRST_COMPLETED,
                     )
                     for p in pending:
                         p.cancel()
                         with contextlib.suppress(asyncio.CancelledError, Exception):
                             await p
+                    if not done:
+                        raise TimeoutError("模型响应超时 (25s)")
                     if stop_task in done and self._stop_event.is_set():
                         msg = f"已急停 ({self._stop_reason})"
                         self.logger.log_event("task_stopped", reason=self._stop_reason)
