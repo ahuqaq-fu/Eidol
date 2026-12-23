@@ -220,8 +220,29 @@ class _MascotOrbWidget(QWidget):
             return
         self._paint_winged_pet()
 
+    @staticmethod
+    def _sample_icon_palette(t: float) -> QColor:
+        """Smoothly interpolate strictly within the 4 flagship swoop-wing icon colors."""
+        palette = (
+            QColor("#38bdf8"),  # Sky Blue
+            QColor("#2dd4bf"),  # Mint Teal
+            QColor("#fb923c"),  # Warm Coral-Amber
+            QColor("#c084fc"),  # Soft Violet-Pink
+        )
+        n = len(palette)
+        pos = (t % 1.0) * n
+        idx = int(pos) % n
+        nxt = (idx + 1) % n
+        frac = pos - int(pos)
+        a, b = palette[idx], palette[nxt]
+        return QColor(
+            int(a.red() + (b.red() - a.red()) * frac),
+            int(a.green() + (b.green() - a.green()) * frac),
+            int(a.blue() + (b.blue() - a.blue()) * frac),
+        )
+
     def _paint_aurora_core(self) -> None:
-        """Sleek futuristic minimalist AI light-core with continuous rotation-driven color flow."""
+        """Sleek futuristic minimalist AI light-core cycling strictly within icon brand colors."""
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         now = time.monotonic()
@@ -231,23 +252,23 @@ class _MascotOrbWidget(QWidget):
         bob_y = math.sin(self._phase * (1.8 if is_speaking else 0.9)) * (1.6 if self._sleeping else 1.1)
         bob_x = math.sin(now * 45.0) * 2.5 * self._error_flash if self._error_flash > 0.15 else 0.0
 
-        # Continuous rotation-linked HSV color morphing (smoothly shifts hue as it spins)
-        spin = self._spin_angle if self._active else (self._phase * 28.0)
-        base_hue = int(spin * 0.85) % 360
-        c0 = QColor.fromHsv(base_hue, 210, 255)
-        c1 = QColor.fromHsv((base_hue + 68) % 360, 200, 255)
-        c2 = QColor.fromHsv((base_hue + 145) % 360, 215, 255)
-        c3 = QColor.fromHsv((base_hue + 235) % 360, 205, 255)
+        # Smooth color morph strictly across the 4 icon colors as it rotates
+        spin = self._spin_angle if self._active else (self._phase * 24.0)
+        t = (spin / 360.0) % 1.0
+        c0 = self._sample_icon_palette(t)
+        c1 = self._sample_icon_palette(t + 0.25)
+        c2 = self._sample_icon_palette(t + 0.50)
+        c3 = self._sample_icon_palette(t + 0.75)
 
-        # Ambient aurora halo shifting dynamically with rotation hue
+        # Ambient halo softly morphing within the icon's own palette
         glow = QRadialGradient(QPointF(cx + bob_x, cy + bob_y), 33.0)
         if self._error_flash > 0.15:
             glow.setColorAt(0.0, QColor(251, 113, 133, 140))
             glow.setColorAt(0.6, QColor(244, 63, 94, 40))
         else:
-            a_center = int(95 + 115 * self._level) if self._listening else (125 if self._active else (35 if self._sleeping else 78))
-            glow.setColorAt(0.0, QColor(c0.red(), c0.green(), c0.blue(), min(230, a_center)))
-            glow.setColorAt(0.58, QColor(c2.red(), c2.green(), c2.blue(), 36 if not self._sleeping else 12))
+            a_center = int(95 + 115 * self._level) if self._listening else (120 if self._active else (35 if self._sleeping else 72))
+            glow.setColorAt(0.0, QColor(c0.red(), c0.green(), c0.blue(), min(225, a_center)))
+            glow.setColorAt(0.58, QColor(c1.red(), c1.green(), c1.blue(), 34 if not self._sleeping else 12))
         glow.setColorAt(1.0, QColor(0, 0, 0, 0))
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(QBrush(glow))
@@ -258,7 +279,7 @@ class _MascotOrbWidget(QWidget):
         p.rotate(self._tilt)
         p.scale(self._squash_x, self._squash_y)
 
-        # 1) Outer segmented rotating ring whose colors morph smoothly with rotation
+        # 1) Outer segmented rotating ring transitioning softly through the 4 icon colors
         ring_r = 22.5 + (3.2 * self._level if self._listening else 0.7 * math.sin(self._phase))
         conic = QConicalGradient(QPointF(0.0, 0.0), -spin)
         if self._error_flash > 0.15:
@@ -268,7 +289,7 @@ class _MascotOrbWidget(QWidget):
         else:
             conic.setColorAt(0.0, c0)
             conic.setColorAt(0.32, c1)
-            conic.setColorAt(0.64, c2)
+            conic.setColorAt(0.65, c2)
             conic.setColorAt(0.88, c3)
             conic.setColorAt(1.0, c0)
 
@@ -284,17 +305,17 @@ class _MascotOrbWidget(QWidget):
         lens.setColorAt(0.0, QColor(24, 36, 62, 238))
         lens.setColorAt(0.75, QColor(10, 15, 28, 244))
         lens.setColorAt(1.0, QColor(5, 8, 16, 248))
-        p.setPen(QPen(QColor(c0.red(), c0.green(), c0.blue(), 85), 1.0))
+        p.setPen(QPen(QColor(c0.red(), c0.green(), c0.blue(), 82), 1.0))
         p.setBrush(QBrush(lens))
         p.drawEllipse(QPointF(0.0, 0.0), 17.5, 17.5)
 
-        # 3) Inner dynamic voice-reactive equalizer / optical iris (also morphs with rotation)
+        # 3) Inner voice-reactive equalizer / optical iris (strictly icon colors)
         gx = 0.0 if self._sleeping else self._gaze_x * 0.9
         gy = 0.0 if self._sleeping else self._gaze_y * 0.9
 
         if self._listening and (is_speaking or self._level > 0.05):
             for i, bx in enumerate((-8.0, -4.0, 0.0, 4.0, 8.0)):
-                bar_col = QColor.fromHsv((base_hue + i * 28) % 360, 195, 255)
+                bar_col = self._sample_icon_palette(t + i * 0.12)
                 p.setPen(QPen(bar_col, 2.2, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
                 weight = 1.0 - abs(i - 2) * 0.24
                 h = 2.8 + (8.5 * max(self._level, 0.32) * weight) * (0.55 + 0.45 * abs(math.sin(self._phase * 2.4 + i * 1.1)))
@@ -315,8 +336,8 @@ class _MascotOrbWidget(QWidget):
             p.setPen(QPen(QBrush(conic), 2.6))
             p.drawEllipse(QPointF(gx * 0.45, gy * 0.45), 9.2, 9.2)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor.fromHsv((base_hue + 40) % 360, 70, 255))
-            p.drawEllipse(QPointF(gx * 1.15, gy * 1.15), 3.4, 3.4)
+            p.setBrush(QColor("#f8fafc"))
+            p.drawEllipse(QPointF(gx * 1.15, gy * 1.15), 3.3, 3.3)
 
         p.restore()
 
