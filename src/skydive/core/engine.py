@@ -326,6 +326,7 @@ class SteppedEngine:
         executed_steps: list[str] = []
         opened_targets: set[str] = set()
         consecutive_errors = 0
+        stagnant_steps = 0
 
         if instruction and mode == RunMode.AUTO:
             past_hints = self.memory.format_prompt_hints(instruction, top_k=2)
@@ -388,6 +389,18 @@ class SteppedEngine:
                 frame = await asyncio.to_thread(self.capturer.capture)
                 self.logger.maybe_save_debug_screenshot(frame.jpeg_bytes, f"step{tracker.snapshot.steps + 1}")
 
+                if tracker.snapshot.steps > 0 and frame.diff_ratio < 0.005:
+                    stagnant_steps += 1
+                    if stagnant_steps >= 2:
+                        history.append("[画面无变化警告] 上一步操作后屏幕几乎没有任何变化，说明刚才坐标点偏或焦点未激活，请更换坐标或改用其他操作，严禁重复相同步骤！")
+                    if stagnant_steps >= 4:
+                        msg = "连续 4 步画面无变化，已自动停止避免原地打转。"
+                        self.logger.log_event("task_stagnant_stop", steps=tracker.snapshot.steps)
+                        self._emit_status(msg, tracker)
+                        return RunResult("error", msg, tracker.snapshot)
+                else:
+                    stagnant_steps = 0
+
                 ui_elements = None
                 if self.accessibility is not None and self.accessibility.is_available():
                     try:
@@ -431,14 +444,20 @@ class SteppedEngine:
                     plan = plan_task.result()
                     consecutive_errors = 0
                 except (ProtocolError, Exception) as exc:
+                    err_str = str(exc)
                     consecutive_errors += 1
-                    self.logger.log_event("step_error", attempt=consecutive_errors, error=str(exc))
+                    self.logger.log_event("step_error", attempt=consecutive_errors, error=err_str)
                     if consecutive_errors > self.cfg.limits.max_retries:
-                        msg = f"连续异常超过最大重试次数 ({self.cfg.limits.max_retries})：{exc}"
+                        msg = f"连续异常超过最大重试次数 ({self.cfg.limits.max_retries})：{err_str}"
                         self._emit_status(msg, tracker)
                         return RunResult("error", msg, tracker.snapshot)
-                    self._emit_status(f"模型返回异常，重试 {consecutive_errors}/{self.cfg.limits.max_retries}", tracker)
-                    await asyncio.sleep(0.2)
+                    if "429" in err_str and "minute" in err_str.lower():
+                        self._emit_status("触发每分钟限流，冷却 10 秒后自动继续...", tracker)
+                        with contextlib.suppress(asyncio.TimeoutError):
+                            await asyncio.wait_for(self._stop_event.wait(), timeout=10.0)
+                    else:
+                        self._emit_status(f"模型返回异常，重试 {consecutive_errors}/{self.cfg.limits.max_retries}", tracker)
+                        await asyncio.sleep(0.3)
                     continue
 
                 tracker.record_usage(
@@ -530,6 +549,19 @@ class SteppedEngine:
                         cost_usd=round(tracker.snapshot.cost_usd, 6),
                     )
                     self._emit_status(summary, tracker)
+
+                    # Realistic pacing between chained actions so UI focus & page loads catch up.
+                    if mode == RunMode.AUTO:
+                        pace = 0.0
+                        if action.type in (ActionType.CLICK, ActionType.DOUBLE_CLICK, ActionType.RIGHT_CLICK):
+                            pace = 0.28
+                        elif action.type == ActionType.TYPE_TEXT:
+                            pace = 0.16
+                        elif action.type == ActionType.HOTKEY:
+                            pace = 0.55 if any(k in ("enter", "return") for k in action.keys) else 0.2
+                        if pace > 0:
+                            with contextlib.suppress(asyncio.TimeoutError):
+                                await asyncio.wait_for(self._stop_event.wait(), timeout=pace)
 
                 if mode == RunMode.GUIDE:
                     # Guide mode shows hint once per turn and waits for next user instruction.
