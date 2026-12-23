@@ -131,9 +131,10 @@ class StreamingTranscriber:
         sample_rate: int = 16000,
         mic_gain: float = 2.0,
         vad_rms_threshold: float = 190.0,
-        silence_commit_sec: float = 1.4,
+        silence_commit_sec: float = 0.85,
         min_speech_frames: int = 2,
         on_level: Callable[[float], None] | None = None,
+        on_speech_start: Callable[[], None] | None = None,
         on_interim: Callable[[str], None] | None = None,
         on_final: Callable[[str], None] | None = None,
         on_stop_command: Callable[[str], None] | None = None,
@@ -146,6 +147,7 @@ class StreamingTranscriber:
         self.silence_commit_sec = silence_commit_sec
         self.min_speech_frames = max(1, int(min_speech_frames))
         self.on_level = on_level
+        self.on_speech_start = on_speech_start
         self.on_interim = on_interim
         self.on_final = on_final
         self.on_stop_command = on_stop_command
@@ -266,6 +268,8 @@ class StreamingTranscriber:
                     self._pre_speech_frames.append(pcm16)
                     if len(self._pre_speech_frames) >= self.min_speech_frames:
                         self._in_speech = True
+                        if not self._busy_locked and self.on_speech_start is not None:
+                            self.on_speech_start()
                         for pre in self._pre_roll:
                             self._enqueue_pcm(pre)
                         self._pre_roll.clear()

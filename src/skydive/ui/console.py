@@ -125,6 +125,7 @@ class _UiSignals(QObject):
     confirm_request = pyqtSignal(object, object, object, object)
     mic_level = pyqtSignal(float)
     utterance_ready = pyqtSignal(bytes)
+    speech_started = pyqtSignal()
     interim_caption = pyqtSignal(str)
     final_transcript = pyqtSignal(str)
     voice_stop_requested = pyqtSignal(str)
@@ -205,6 +206,7 @@ class MinimalConsoleWindow(QMainWindow):
         self._signals.confirm_request.connect(self._on_confirm_high_risk)
         self._signals.mic_level.connect(self._on_mic_level)
         self._signals.utterance_ready.connect(self._on_utterance_ready)
+        self._signals.speech_started.connect(self._on_speech_started)
         self._signals.interim_caption.connect(self._on_interim_caption)
         self._signals.final_transcript.connect(self._on_final_transcript)
         self._signals.voice_stop_requested.connect(self._on_voice_stop_requested)
@@ -455,14 +457,22 @@ class MinimalConsoleWindow(QMainWindow):
         if self._stream_transcriber is not None:
             self._stream_transcriber.set_mic_gain(float(val))
 
+    def _on_speech_started(self) -> None:
+        if self._worker_thread and self._worker_thread.is_alive():
+            return
+        self.floating_bar.set_running_state(True, "正在识别文字...")
+        self.floating_bar.show_recognizing_text("正在识别文字，请说完命令...")
+        self.instruction_input.setPlaceholderText("正在识别文字...")
+
     def _on_interim_caption(self, text: str) -> None:
         if not text:
             return
         if is_stop_command(text) and self._worker_thread and self._worker_thread.is_alive():
             self._on_voice_stop_requested(text)
             return
-        self.floating_bar.set_running_state(True, text)
-        self.instruction_input.setPlaceholderText(f"正在听：{text}")
+        self.floating_bar.set_running_state(True, "正在识别文字...")
+        self.floating_bar.show_recognizing_text(f"识别中：{text}")
+        self.instruction_input.setPlaceholderText(f"正在识别文字：{text}")
 
     def _on_final_transcript(self, text: str) -> None:
         if not text:
@@ -564,14 +574,15 @@ class MinimalConsoleWindow(QMainWindow):
                     mic_gain=self.cfg.voice.mic_gain,
                     vad_rms_threshold=self.cfg.voice.vad_rms_threshold,
                     on_level=lambda lv: self._signals.mic_level.emit(lv),
+                    on_speech_start=lambda: self._signals.speech_started.emit(),
                     on_interim=lambda txt: self._signals.interim_caption.emit(txt),
                     on_final=lambda txt: self._signals.final_transcript.emit(txt),
                     on_stop_command=lambda txt: self._signals.voice_stop_requested.emit(txt),
                     on_error=lambda err: self._signals.status_updated.emit(f"流式识别提示：{err}", BudgetSnapshot()),
                 )
                 self._stream_transcriber.start()
-                self.floating_bar.set_running_state(True, "实时听写中...")
-                self._append_log(f"[实时语音] 已开启边说边出字流式识别 -> {self._current_provider()}")
+                self.floating_bar.set_running_state(True, "待命 · 请说话")
+                self._append_log(f"[实时语音] 已开麦待命（说话时显示“正在识别文字”）-> {self._current_provider()}")
                 return
 
             if self._voice_listener is None:
@@ -716,7 +727,7 @@ class MinimalConsoleWindow(QMainWindow):
             self.floating_bar.set_running_state(True, "继续听你说话...")
         elif self._stream_transcriber is not None:
             self._stream_transcriber.set_busy_locked(False)
-            self.floating_bar.set_running_state(True, "实时听写中...")
+            self.floating_bar.set_running_state(True, "待命 · 请说话")
         else:
             self.floating_bar.set_running_state(False, "待机 · 点麦说话")
         self._append_log(f"<<< 结束 [{result.status}]：{result.message}")
