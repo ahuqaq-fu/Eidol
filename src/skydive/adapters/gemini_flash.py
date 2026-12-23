@@ -59,15 +59,29 @@ class GeminiFlashAdapter(StepModelAdapter):
             parts.append(types.Part.from_bytes(data=audio_wav, mime_type="audio/wav"))
         parts.append("\n\n".join(context_lines))
 
-        response = await self._client.aio.models.generate_content(
-            model=self.model_name,
-            contents=parts,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                response_mime_type="application/json",
-                temperature=0.1,
-            ),
+        gen_cfg = types.GenerateContentConfig(
+            system_instruction=SYSTEM_PROMPT,
+            response_mime_type="application/json",
+            temperature=0.1,
         )
+        active_model = self.model_name
+        try:
+            response = await self._client.aio.models.generate_content(
+                model=active_model,
+                contents=parts,
+                config=gen_cfg,
+            )
+        except Exception as exc:
+            # Auto-fallback to fast lite model when daily free-tier Flash quota hits 429.
+            if "429" in str(exc) and active_model != "gemini-3.1-flash-lite-preview":
+                active_model = "gemini-3.1-flash-lite-preview"
+                response = await self._client.aio.models.generate_content(
+                    model=active_model,
+                    contents=parts,
+                    config=gen_cfg,
+                )
+            else:
+                raise
 
         raw_text = response.text or ""
         plan = parse_action_payload(raw_text)

@@ -58,7 +58,7 @@ class VoiceConfig:
     sample_rate: int = 16000
     mute_while_acting: bool = True
     mic_gain: float = 2.0
-    vad_rms_threshold: float = 320.0
+    vad_rms_threshold: float = 190.0
 
 
 @dataclass(slots=True)

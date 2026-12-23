@@ -56,7 +56,7 @@
     "sample_rate": 16000,
     "mute_while_acting": true,
     "mic_gain": 2.0,
-    "vad_rms_threshold": 320.0
+    "vad_rms_threshold": 190.0
   },
   "safety": {
     "high_risk_hotkeys": [

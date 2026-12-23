@@ -50,22 +50,19 @@ _ZH_DESKTOP_VOCAB = [
 
 _FILLER_UTTERANCES = {
     "嗯", "啊", "哦", "呃", "哎", "唉", "哼", "哈", "喂", "嘿", "哟", "呀",
-    "嗯嗯", "啊啊", "哦哦", "呃呃", "哈哈", "呵呵", "嗯哼", "好的", "好吧", "行吧",
+    "嗯嗯", "啊啊", "哦哦", "呃呃", "哈哈", "呵呵", "嗯哼",
 }
-_VALID_SHORT_COMMANDS = {"停止", "取消", "关闭", "返回", "暂停", "继续", "截图", "刷新", "保存", "复制", "粘贴"}
 _PUNCT_SPACE_RE = re.compile(r"[\s\W_]+", re.UNICODE)
 
 
 def is_meaningful_command(text: str) -> bool:
-    """Reject ambient noise transcripts, punctuation-only fragments, and stray fillers."""
+    """Allow all real short/long commands (>=2 chars); only reject noise & pure fillers."""
     cleaned = _PUNCT_SPACE_RE.sub("", (text or "").strip())
-    if not cleaned:
+    if len(cleaned) < 2:
         return False
     if cleaned in _FILLER_UTTERANCES:
         return False
-    if len(cleaned) == 2 and cleaned in _VALID_SHORT_COMMANDS:
-        return True
-    return len(cleaned) >= 3
+    return True
 
 
 class StreamingTranscriber:
@@ -77,9 +74,9 @@ class StreamingTranscriber:
         api_key: str,
         sample_rate: int = 16000,
         mic_gain: float = 2.0,
-        vad_rms_threshold: float = 320.0,
-        silence_commit_sec: float = 1.2,
-        min_speech_frames: int = 3,
+        vad_rms_threshold: float = 190.0,
+        silence_commit_sec: float = 0.85,
+        min_speech_frames: int = 2,
         on_level: Callable[[float], None] | None = None,
         on_interim: Callable[[str], None] | None = None,
         on_final: Callable[[str], None] | None = None,

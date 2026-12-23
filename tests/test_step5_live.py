@@ -128,11 +128,13 @@ class TestStep5AudioAndLive(unittest.TestCase):
         self.assertIsNone(listener.feed_pcm(loud, 2000.0, now=3.0))
         self.assertIsNone(listener.feed_pcm(silent, 0.0, now=4.0))
 
-        # Ambient fillers rejected; real commands accepted
+        # Ambient fillers rejected; any real short/long commands accepted
         self.assertFalse(is_meaningful_command("嗯"))
         self.assertFalse(is_meaningful_command("哈哈。"))
         self.assertFalse(is_meaningful_command("..."))
         self.assertTrue(is_meaningful_command("关闭"))
+        self.assertTrue(is_meaningful_command("点它"))
+        self.assertTrue(is_meaningful_command("微信"))
         self.assertTrue(is_meaningful_command("打开记事本"))
 
     def test_live_tool_declaration_and_execution_with_risk_gate(self) -> None:
