@@ -209,7 +209,20 @@ QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
 
 
 def build_app_icon() -> QIcon:
-    """Create a crisp built-in vector-drawn icon (no external asset files required)."""
+    """Load the high-DPI cartoon mascot .ico if bundled, with crisp vector fallback."""
+    import sys
+
+    candidates = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "assets" / "skydive.ico")
+    candidates.append(Path(__file__).resolve().parents[3] / "assets" / "skydive.ico")
+    for ico in candidates:
+        if ico.exists():
+            icon = QIcon(str(ico))
+            if not icon.isNull():
+                return icon
+
     pix = QPixmap(64, 64)
     pix.fill(Qt.GlobalColor.transparent)
     p = QPainter(pix)
@@ -217,7 +230,7 @@ def build_app_icon() -> QIcon:
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(QColor("#0f172a"))
     p.drawRoundedRect(4, 4, 56, 56, 14, 14)
-    p.setBrush(QColor("#00d2ff"))
+    p.setBrush(QColor("#38bdf8"))
     p.drawEllipse(16, 16, 32, 32)
     p.setBrush(QColor("#0f172a"))
     p.drawEllipse(24, 24, 16, 16)

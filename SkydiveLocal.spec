@@ -9,7 +9,7 @@ a = Analysis(
     ['src/skydive/launcher.py'],
     pathex=['src'],
     binaries=[],
-    datas=[],
+    datas=[('assets/skydive.ico', 'assets')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
@@ -36,6 +36,7 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon='assets/skydive.ico',
 )
 coll = COLLECT(
     exe,
