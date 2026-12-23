@@ -200,6 +200,11 @@ class MinimalConsoleWindow(QMainWindow):
         self.floating_bar.toggle_console_clicked.connect(self._toggle_console_visibility)
         self.floating_bar.mic_toggled.connect(self._on_floating_mic_toggled)
         self.floating_bar.stop_clicked.connect(self._stop_task)
+        self.floating_bar.quick_command_submitted.connect(
+            lambda cmd: self._launch_brain_task(instruction=cmd, audio_wav=None)
+            if not (self._worker_thread and self._worker_thread.is_alive())
+            else None
+        )
 
         self._signals = _UiSignals()
         self._signals.status_updated.connect(self._on_status_updated)
