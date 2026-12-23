@@ -287,12 +287,12 @@ class SteppedEngine:
                     return RunResult("privacy_blocked", msg, tracker.snapshot)
 
                 step_t0 = time.perf_counter()
-                frame = self.capturer.capture()
+                frame = await asyncio.to_thread(self.capturer.capture)
                 self.logger.maybe_save_debug_screenshot(frame.jpeg_bytes, f"step{tracker.snapshot.steps + 1}")
 
                 ui_elements = None
                 if self.accessibility is not None and self.accessibility.is_available():
-                    ui_elements = self.accessibility.query_visible(max_items=40)
+                    ui_elements = await asyncio.to_thread(self.accessibility.query_visible, 35)
 
                 try:
                     plan = await self.adapter.next_plan(

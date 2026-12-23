@@ -48,8 +48,8 @@
   "capture": {
     "coordinate_scope": "virtual_desktop",
     "frame_diff_threshold": 0.015,
-    "jpeg_quality": 75,
-    "max_long_edge": 1600
+    "jpeg_quality": 70,
+    "max_long_edge": 1280
   },
   "voice": {
     "trigger_mode": "vad",

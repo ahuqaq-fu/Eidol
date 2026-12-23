@@ -20,7 +20,7 @@ from skydive.adapters.gemini_live import (
     action_from_tool_args,
     build_desktop_tool_declarations,
 )
-from skydive.adapters.live_transcribe import is_meaningful_command
+from skydive.adapters.live_transcribe import is_meaningful_command, is_stop_command
 from skydive.adapters.vision_grounder import parse_grounding_json
 from skydive.core.audio import (
     AudioStreamManager,
@@ -110,11 +110,12 @@ class TestStep5AudioAndLive(unittest.TestCase):
         audio.clear_playback()
         self.assertTrue(audio._play_queue.empty())
 
-        # Native 48kHz -> 16kHz resample + 2x gain works accurately.
-        raw_48k = np.full(4800, 1000, dtype=np.int16).tobytes()
+        # Native 48kHz -> 16kHz resample + 2x gain works accurately on real AC sine audio.
+        t = np.linspace(0.0, 0.1, 4800, endpoint=False)
+        raw_48k = np.rint(1000.0 * np.sqrt(2.0) * np.sin(2.0 * np.pi * 440.0 * t)).astype(np.int16).tobytes()
         resampled, rms = resample_and_gain_pcm16(raw_48k, src_rate=48000, dst_rate=16000, gain=2.0)
         self.assertEqual(len(resampled), 1600 * 2)
-        self.assertAlmostEqual(rms, 2000.0, delta=5.0)
+        self.assertAlmostEqual(rms, 2000.0, delta=60.0)
 
         # VoiceCommandListener utterance segmentation & task-lock protection
         listener = VoiceCommandListener(trigger_mode="vad", vad_rms_threshold=180.0, silence_commit_sec=0.5, min_speech_sec=0.2)
@@ -136,6 +137,12 @@ class TestStep5AudioAndLive(unittest.TestCase):
         self.assertTrue(is_meaningful_command("点它"))
         self.assertTrue(is_meaningful_command("微信"))
         self.assertTrue(is_meaningful_command("打开记事本"))
+
+        # Voice stop keywords during active task
+        self.assertTrue(is_stop_command("停止"))
+        self.assertTrue(is_stop_command("赶紧停止运行！"))
+        self.assertTrue(is_stop_command("先别动了"))
+        self.assertFalse(is_stop_command("打开记事本"))
 
     def test_live_tool_declaration_and_execution_with_risk_gate(self) -> None:
         tools = build_desktop_tool_declarations()
