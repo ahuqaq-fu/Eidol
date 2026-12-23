@@ -15,6 +15,8 @@ from PyQt6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -50,54 +52,156 @@ from skydive.ui.floating_bar import FloatingControlBar
 
 _DARK_QSS = """
 QMainWindow, QDialog {
-    background-color: #111622;
+    background-color: #0b101d;
     color: #e6eef8;
     font-family: "Microsoft YaHei UI";
     font-size: 12px;
 }
-QLabel {
-    color: #cfd9e8;
+QFrame#card {
+    background-color: #131b2e;
+    border: 1px solid rgba(148, 163, 184, 38);
+    border-radius: 12px;
 }
-QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit {
-    background-color: #1a2233;
-    color: #f0f6ff;
-    border: 1px solid #2b3852;
-    border-radius: 6px;
-    padding: 5px 8px;
+QFrame#statusBarCard {
+    background-color: #101727;
+    border: 1px solid rgba(56, 189, 248, 42);
+    border-radius: 10px;
+}
+QLabel {
+    color: #cbd5e1;
+}
+QLabel#brandTitle {
+    color: #f8fafc;
+    font-size: 17px;
+    font-weight: 700;
+}
+QLabel#brandSub {
+    color: #64748b;
+    font-size: 11px;
+}
+QLabel#sectionTitle {
+    color: #7dd3fc;
+    font-size: 11px;
+    font-weight: 700;
+}
+QLabel#usageText {
+    color: #cbd5e1;
+    font-size: 12px;
+    font-weight: 600;
+}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
+    background-color: #0f1626;
+    color: #f1f5f9;
+    border: 1px solid rgba(148, 163, 184, 52);
+    border-radius: 8px;
+    padding: 6px 10px;
+    min-height: 20px;
 }
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
-    border-color: #00d2ff;
+    border-color: #38bdf8;
+    background-color: #111b30;
+}
+QComboBox::drop-down {
+    border: none;
+    width: 22px;
+}
+QComboBox QAbstractItemView {
+    background-color: #131b2e;
+    color: #f1f5f9;
+    border: 1px solid rgba(56, 189, 248, 90);
+    selection-background-color: #1d4ed8;
+    outline: 0;
+}
+QLineEdit#instructionInput {
+    background-color: #0f1626;
+    border: 1px solid rgba(56, 189, 248, 80);
+    border-radius: 10px;
+    padding: 8px 12px;
+    font-size: 13px;
+    min-height: 22px;
+}
+QLineEdit#instructionInput:focus {
+    border-color: #38bdf8;
+}
+QPlainTextEdit {
+    background-color: #0c1220;
+    color: #dbeafe;
+    border: 1px solid rgba(148, 163, 184, 34);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-family: "Cascadia Mono", "Consolas", "Microsoft YaHei UI";
+    font-size: 12px;
+}
+QProgressBar {
+    background-color: #0f1626;
+    border: 1px solid rgba(148, 163, 184, 42);
+    border-radius: 6px;
+}
+QProgressBar::chunk {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #10b981, stop:0.65 #38bdf8, stop:1 #818cf8);
+    border-radius: 5px;
 }
 QPushButton {
-    background-color: #22304a;
-    color: #eef5ff;
-    border: 1px solid #35496d;
-    border-radius: 6px;
-    padding: 6px 12px;
+    background-color: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid rgba(148, 163, 184, 52);
+    border-radius: 8px;
+    padding: 6px 13px;
     font-weight: 600;
 }
 QPushButton:hover {
-    background-color: #2c3f61;
-    border-color: #00d2ff;
+    background-color: #27364f;
+    border-color: rgba(56, 189, 248, 140);
 }
 QPushButton#primaryBtn {
-    background-color: #0088cc;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0284c7, stop:1 #2563eb);
+    color: #ffffff;
     border: none;
+    border-radius: 10px;
+    padding: 8px 16px;
 }
 QPushButton#primaryBtn:hover {
-    background-color: #00a3e8;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0ea5e9, stop:1 #3b82f6);
+}
+QPushButton#micToggleBtn {
+    background-color: #162436;
+    border: 1px solid rgba(16, 185, 129, 95);
+    color: #6ee7b7;
+    border-radius: 10px;
+    padding: 8px 14px;
+}
+QPushButton#micToggleBtn:checked {
+    background-color: #10b981;
+    border: none;
+    color: #052e16;
 }
 QPushButton#stopBtn {
-    background-color: #c83349;
+    background-color: #dc2626;
+    color: #ffffff;
     border: none;
+    border-radius: 10px;
+    padding: 8px 14px;
 }
 QPushButton#stopBtn:hover {
-    background-color: #e04158;
+    background-color: #ef4444;
 }
 QPushButton:disabled {
-    background-color: #1c2333;
-    color: #6b768c;
-    border-color: #252e42;
+    background-color: #161e2e;
+    color: #475569;
+    border-color: rgba(148, 163, 184, 22);
+}
+QScrollBar:vertical {
+    background: transparent;
+    width: 8px;
+    margin: 2px;
+}
+QScrollBar::handle:vertical {
+    background: rgba(148, 163, 184, 70);
+    border-radius: 4px;
+    min-height: 24px;
+}
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
 }
 """
 
@@ -222,7 +326,8 @@ class MinimalConsoleWindow(QMainWindow):
         self.setWindowIcon(self._app_icon)
         self.setWindowTitle("SkydiveLocal - 桌面实时操控助手")
         self.setStyleSheet(_DARK_QSS)
-        self.resize(720, 500)
+        self.resize(840, 620)
+        self.setMinimumSize(740, 520)
         self._build_ui()
 
         self.tray_icon: QSystemTrayIcon | None = None
@@ -293,12 +398,54 @@ class MinimalConsoleWindow(QMainWindow):
         root = QWidget(self)
         self.setCentralWidget(root)
         vbox = QVBoxLayout(root)
-        vbox.setContentsMargins(14, 14, 14, 14)
-        vbox.setSpacing(10)
+        vbox.setContentsMargins(16, 14, 16, 14)
+        vbox.setSpacing(12)
 
-        # Row 1: Provider, Mode, Voice trigger, Secret vault & Floating bar toggle
-        row1 = QHBoxLayout()
-        row1.addWidget(QLabel("模型:"))
+        # Header: Brand title + quick action pills
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        logo_lbl = QLabel()
+        logo_lbl.setPixmap(self._app_icon.pixmap(32, 32))
+        header.addWidget(logo_lbl)
+
+        title_col = QVBoxLayout()
+        title_col.setSpacing(1)
+        title_lbl = QLabel("SkydiveLocal")
+        title_lbl.setObjectName("brandTitle")
+        sub_lbl = QLabel("桌面视觉与语音直控助手 · 支持本机 GPT Plus / Google Pro 订阅")
+        sub_lbl.setObjectName("brandSub")
+        title_col.addWidget(title_lbl)
+        title_col.addWidget(sub_lbl)
+        header.addLayout(title_col)
+        header.addStretch(1)
+
+        self.secret_btn = QPushButton("🔐 密钥保险箱")
+        self.secret_btn.setToolTip("在 Windows 系统凭据库加密保存 API Key（绝不明文保存）")
+        self.secret_btn.clicked.connect(self._open_secret_dialog)
+        header.addWidget(self.secret_btn)
+
+        bar_btn = QPushButton("✨ 悬浮小精灵")
+        bar_btn.setToolTip("显示或隐藏屏幕顶部的卡通 AI 小精灵")
+        bar_btn.clicked.connect(self._toggle_floating_bar)
+        header.addWidget(bar_btn)
+        vbox.addLayout(header)
+
+        # Card 1: Model & Voice settings (clean grid, zero truncation)
+        cfg_card = QFrame()
+        cfg_card.setObjectName("card")
+        cfg_vbox = QVBoxLayout(cfg_card)
+        cfg_vbox.setContentsMargins(14, 12, 14, 12)
+        cfg_vbox.setSpacing(10)
+
+        sec1 = QLabel("大脑与语音配置")
+        sec1.setObjectName("sectionTitle")
+        cfg_vbox.addWidget(sec1)
+
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(8)
+
+        grid.addWidget(QLabel("AI 大脑"), 0, 0)
         self.provider_combo = QComboBox()
         self.provider_combo.addItem("本机 GPT Plus (Codex CLI 订阅)", "cli_codex")
         self.provider_combo.addItem("本机 Google Pro (Gemini CLI 订阅)", "cli_gemini")
@@ -311,57 +458,39 @@ class MinimalConsoleWindow(QMainWindow):
         if pidx >= 0:
             self.provider_combo.setCurrentIndex(pidx)
         self.provider_combo.currentIndexChanged.connect(self._on_provider_index_changed)
-        self.provider_combo.setToolTip("选择真正的大脑：全部支持语音+看屏直控，不再使用卡顿的 Google Live")
-        row1.addWidget(self.provider_combo)
+        self.provider_combo.setToolTip("支持本机 ChatGPT Plus / Google Pro 订阅及多厂家 API")
+        grid.addWidget(self.provider_combo, 0, 1, 1, 3)
 
-        row1.addWidget(QLabel("模式:"))
+        grid.addWidget(QLabel("执行模式"), 0, 4)
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("自动操控 (不画框)", "auto")
         self.mode_combo.addItem("教学指引 (透明画框)", "guide")
         idx = self.mode_combo.findData(self.cfg.mode)
         if idx >= 0:
             self.mode_combo.setCurrentIndex(idx)
-        self.mode_combo.setToolTip("自动操控：直接帮你动键鼠；教学指引：只画透明框提示位置不乱点")
-        row1.addWidget(self.mode_combo)
+        self.mode_combo.setToolTip("自动操控：直接动键鼠；教学指引：只画透明框提示位置")
+        grid.addWidget(self.mode_combo, 0, 5)
 
-        row1.addWidget(QLabel("语音:"))
+        grid.addWidget(QLabel("收音方式"), 0, 6)
         self.voice_combo = QComboBox()
         self.voice_combo.addItem("点击/按住开麦", "push_or_toggle")
         self.voice_combo.addItem("持续开麦 VAD", "vad")
         vidx = self.voice_combo.findData(self.cfg.voice.trigger_mode)
         if vidx >= 0:
             self.voice_combo.setCurrentIndex(vidx)
-        self.voice_combo.setToolTip("持续开麦 VAD：像打电话一样一直收音；点击开麦：点完再说")
-        row1.addWidget(self.voice_combo)
+        grid.addWidget(self.voice_combo, 0, 7)
 
-        self.secret_btn = QPushButton("密钥设置")
-        self.secret_btn.setToolTip("在 Windows 系统凭据库加密保存 API Key（绝不明文保存）")
-        self.secret_btn.clicked.connect(self._open_secret_dialog)
-        row1.addWidget(self.secret_btn)
-
-        bar_btn = QPushButton("悬浮条")
-        bar_btn.setToolTip("显示或隐藏屏幕顶部的 Skydive 风格动态语音悬浮胶囊")
-        bar_btn.clicked.connect(self._toggle_floating_bar)
-        row1.addWidget(bar_btn)
-        vbox.addLayout(row1)
-
-        # Row 1.5: Provider model & base_url quick edit
-        row_provider = QHBoxLayout()
-        row_provider.addWidget(QLabel("模型名:"))
+        grid.addWidget(QLabel("模型名"), 1, 0)
         self.model_name_edit = QLineEdit()
-        self.model_name_edit.setPlaceholderText("如 gemini-2.5-flash / qwen2.5vl:7b")
-        row_provider.addWidget(self.model_name_edit, 1)
+        self.model_name_edit.setPlaceholderText("CLI 订阅留空即用默认旗舰模型")
+        grid.addWidget(self.model_name_edit, 1, 1, 1, 2)
 
-        row_provider.addWidget(QLabel("Base URL:"))
+        grid.addWidget(QLabel("Base URL"), 1, 3)
         self.base_url_edit = QLineEdit()
-        self.base_url_edit.setPlaceholderText("OpenAI兼容或Ollama地址，Gemini留空")
-        row_provider.addWidget(self.base_url_edit, 2)
-        vbox.addLayout(row_provider)
-        self._on_provider_index_changed(self.provider_combo.currentIndex())
+        self.base_url_edit.setPlaceholderText("OpenAI兼容或 Ollama 地址，订阅与 Gemini 留空")
+        grid.addWidget(self.base_url_edit, 1, 4, 1, 4)
 
-        # Row 1.8: Mic gain & live audio level meter
-        row_mic = QHBoxLayout()
-        row_mic.addWidget(QLabel("麦增益:"))
+        grid.addWidget(QLabel("麦增益"), 2, 0)
         self.gain_spin = QDoubleSpinBox()
         self.gain_spin.setRange(0.5, 6.0)
         self.gain_spin.setSingleStep(0.5)
@@ -369,26 +498,70 @@ class MinimalConsoleWindow(QMainWindow):
         self.gain_spin.setSuffix("x")
         self.gain_spin.setValue(self.cfg.voice.mic_gain)
         self.gain_spin.valueChanged.connect(self._on_gain_changed)
-        row_mic.addWidget(self.gain_spin)
+        grid.addWidget(self.gain_spin, 2, 1)
 
-        row_mic.addWidget(QLabel("实时音量:"))
+        grid.addWidget(QLabel("实时音量"), 2, 2)
         self.mic_level_bar = QProgressBar()
         self.mic_level_bar.setRange(0, 100)
         self.mic_level_bar.setValue(0)
         self.mic_level_bar.setTextVisible(False)
-        self.mic_level_bar.setFixedHeight(14)
-        row_mic.addWidget(self.mic_level_bar, 1)
-        vbox.addLayout(row_mic)
+        self.mic_level_bar.setFixedHeight(12)
+        grid.addWidget(self.mic_level_bar, 2, 3, 1, 5)
 
-        # Row 2: Customizable limits
+        grid.setColumnStretch(1, 2)
+        grid.setColumnStretch(4, 2)
+        grid.setColumnStretch(5, 2)
+        grid.setColumnStretch(7, 2)
+        cfg_vbox.addLayout(grid)
+        self._on_provider_index_changed(self.provider_combo.currentIndex())
+        vbox.addWidget(cfg_card)
+
+        # Card 2: Command center & safety limits
+        cmd_card = QFrame()
+        cmd_card.setObjectName("card")
+        cmd_vbox = QVBoxLayout(cmd_card)
+        cmd_vbox.setContentsMargins(14, 12, 14, 12)
+        cmd_vbox.setSpacing(10)
+
+        row3 = QHBoxLayout()
+        row3.setSpacing(8)
+        self.instruction_input = QLineEdit()
+        self.instruction_input.setObjectName("instructionInput")
+        self.instruction_input.setPlaceholderText("输入指令回车即执行，例如：打开哔哩哔哩播一首歌（随时喊“停止”或双击 Esc 急停）")
+        self.instruction_input.returnPressed.connect(self._start_task)
+        row3.addWidget(self.instruction_input, 1)
+
+        self.start_btn = QPushButton("▶ 开始执行")
+        self.start_btn.setObjectName("primaryBtn")
+        self.start_btn.setToolTip("执行当前输入的指令")
+        self.start_btn.clicked.connect(self._start_task)
+        row3.addWidget(self.start_btn)
+
+        self.mic_btn = QPushButton("🎙 开麦")
+        self.mic_btn.setObjectName("micToggleBtn")
+        self.mic_btn.setCheckable(True)
+        self.mic_btn.setEnabled(True)
+        self.mic_btn.setToolTip("一键开麦/闭麦，边说边实时出字并驱动桌面")
+        self.mic_btn.toggled.connect(self._on_mic_toggled)
+        row3.addWidget(self.mic_btn)
+
+        self.stop_btn = QPushButton("■ 急停")
+        self.stop_btn.setObjectName("stopBtn")
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.setToolTip("立刻停止当前任务（也可喊“停止”或双击 Esc）")
+        self.stop_btn.clicked.connect(self._stop_task)
+        row3.addWidget(self.stop_btn)
+        cmd_vbox.addLayout(row3)
+
         row2 = QHBoxLayout()
-        row2.addWidget(QLabel("最大步数:"))
+        row2.setSpacing(10)
+        row2.addWidget(QLabel("最大步数"))
         self.steps_spin = QSpinBox()
         self.steps_spin.setRange(1, 500)
         self.steps_spin.setValue(self.cfg.limits.max_steps_per_task)
         row2.addWidget(self.steps_spin)
 
-        row2.addWidget(QLabel("费用上限($):"))
+        row2.addWidget(QLabel("费用上限($)"))
         self.cost_spin = QDoubleSpinBox()
         self.cost_spin.setRange(0.01, 50.0)
         self.cost_spin.setSingleStep(0.1)
@@ -396,54 +569,34 @@ class MinimalConsoleWindow(QMainWindow):
         self.cost_spin.setValue(self.cfg.limits.max_cost_usd_per_task)
         row2.addWidget(self.cost_spin)
 
-        row2.addWidget(QLabel("闲置断连(s):"))
+        row2.addWidget(QLabel("闲置断连(s)"))
         self.idle_spin = QSpinBox()
         self.idle_spin.setRange(10, 3600)
         self.idle_spin.setValue(self.cfg.limits.idle_disconnect_seconds)
         row2.addWidget(self.idle_spin)
 
+        row2.addStretch(1)
         save_btn = QPushButton("保存配置")
         save_btn.clicked.connect(self._persist_ui_config)
         row2.addWidget(save_btn)
-        vbox.addLayout(row2)
+        cmd_vbox.addLayout(row2)
+        vbox.addWidget(cmd_card)
 
-        # Row 3: Instruction input & Start/Mic/Stop
-        row3 = QHBoxLayout()
-        self.instruction_input = QLineEdit()
-        self.instruction_input.setPlaceholderText("输入指令，例如：打开记事本并输入测试文本（双击 Esc 急停）")
-        self.instruction_input.returnPressed.connect(self._start_task)
-        row3.addWidget(self.instruction_input, 1)
-
-        self.start_btn = QPushButton("开始执行")
-        self.start_btn.setObjectName("primaryBtn")
-        self.start_btn.setToolTip("启动当前模式（Live 模式下直接接通语音通话，接通后变为发送文字）")
-        self.start_btn.clicked.connect(self._start_task)
-        row3.addWidget(self.start_btn)
-
-        self.mic_btn = QPushButton("开麦")
-        self.mic_btn.setCheckable(True)
-        self.mic_btn.setEnabled(True)
-        self.mic_btn.setToolTip("一键开麦/闭麦；待机时点击直接接通 Gemini 4 Live 实时语音")
-        self.mic_btn.toggled.connect(self._on_mic_toggled)
-        row3.addWidget(self.mic_btn)
-
-        self.stop_btn = QPushButton("急停")
-        self.stop_btn.setObjectName("stopBtn")
-        self.stop_btn.setEnabled(False)
-        self.stop_btn.setToolTip("立刻停止当前任务并挂断语音通话（也可随时双击 Esc 急停）")
-        self.stop_btn.clicked.connect(self._stop_task)
-        row3.addWidget(self.stop_btn)
-        vbox.addLayout(row3)
-
-        # Row 4: Live usage meter (Ignored horizontal policy prevents long text from stretching window)
-        self.usage_label = QLabel("状态：待机 | 步数：0 | Token：0 / 0 | 估算费用：$0.0000")
+        # Card 3: Live telemetry pill + terminal-style log viewer
+        status_card = QFrame()
+        status_card.setObjectName("statusBarCard")
+        sc_hbox = QHBoxLayout(status_card)
+        sc_hbox.setContentsMargins(12, 8, 12, 8)
+        self.usage_label = QLabel("状态：待机  |  步数：0  |  Token：0 / 0  |  估算费用：$0.0000")
+        self.usage_label.setObjectName("usageText")
         self.usage_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         self.usage_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        vbox.addWidget(self.usage_label)
+        sc_hbox.addWidget(self.usage_label)
+        vbox.addWidget(status_card)
 
-        # Row 5: Log viewer
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
+        self.log_view.setPlaceholderText("执行日志与实时识别记录将在这里显示...")
         vbox.addWidget(self.log_view, 1)
 
     def _current_provider(self) -> str:
