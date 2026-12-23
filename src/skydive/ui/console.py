@@ -47,6 +47,7 @@ from skydive.core.config import (
 from skydive.core.engine import RunResult, SteppedEngine
 from skydive.core.protocol import Action
 from skydive.core.safety import BudgetSnapshot
+from skydive.core.tts import LocalVoiceSpeaker
 from skydive.pal.factory import create_emergency_stop_hook, create_platform_drivers
 from skydive.ui.floating_bar import FloatingControlBar
 
@@ -292,6 +293,7 @@ class MinimalConsoleWindow(QMainWindow):
         self._engine: SteppedEngine | None = None
         self._voice_listener: VoiceCommandListener | None = None
         self._stream_transcriber: StreamingTranscriber | None = None
+        self._speaker = LocalVoiceSpeaker(enabled=True)
         self._worker_thread: threading.Thread | None = None
         self._force_quit = False
 
@@ -651,6 +653,11 @@ class MinimalConsoleWindow(QMainWindow):
             self._on_voice_stop_requested(text)
             return
         if self._worker_thread and self._worker_thread.is_alive():
+            # Allow natural mid-task voice guidance/refinement (>= 4 chars) without aborting task
+            if self._engine is not None and len(text.strip()) >= 4:
+                self._engine.inject_guidance(text.strip())
+                self._append_log(f"[任务中插话补充] {text.strip()}")
+                self.floating_bar.update_task_step(f"收到插话：{text.strip()}")
             return
         self.instruction_input.setPlaceholderText("输入指令，例如：打开记事本并输入测试文本（双击 Esc 急停）")
         self._append_log(f"[实时语音] {text}")
@@ -868,6 +875,7 @@ class MinimalConsoleWindow(QMainWindow):
         self._worker_thread.start()
 
     def _stop_task(self) -> None:
+        self._speaker.stop()
         if self._engine is not None:
             self._engine.request_stop("console_button")
         if self.mic_btn.isChecked():
@@ -893,6 +901,11 @@ class MinimalConsoleWindow(QMainWindow):
         self.start_btn.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self.floating_bar.finish_task_board(result.status, result.message)
+        if result.status == "done":
+            spoken = result.message.split("（")[0].strip() or "搞定了"
+            self._speaker.speak(spoken)
+        elif result.status == "stopped":
+            self._speaker.speak("已停止")
         if self._voice_listener is not None:
             self._voice_listener.set_busy_locked(False)
             self.floating_bar.set_running_state(True, "继续听你说话...")

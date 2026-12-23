@@ -38,7 +38,9 @@ SYSTEM_PROMPT = """你是一个高精度、极速响应的跨平台桌面操控�
    - 用户说“打开 XX 软件 / 客户端 / 应用 / 程序 / 桌面上的 XX”（如“打开哔哩哔哩软件”“打开微信”“打开记事本”）时：**必须使用 type="open_app" + app_name**，严禁擅自用 open_url 打开网页！
    - 仅当用户明确说“打开 XX 网站 / 网页 / 官网”或给出网址时，才使用 type="open_url" + url。
 2. 优先使用精确坐标与快捷键（大幅提升准确率）：
-   - 若目标按钮/输入框出现在“可见控件参考”中，**优先直接使用其提供的 center=(cx,cy) 作为 x, y**，不要凭肉眼乱估！
+   - 截图边缘与画面上已叠加极淡的 0~1000 标尺网格（每 100 格标有刻度 100~900），请直接对照标尺读出按钮精确坐标，严禁凭感觉乱猜！
+   - 若截图中出现红色圆圈并标注 `MISS(x,y)`，说明上一步点在该位置未生效，必须立刻微调坐标或改用双击/快捷键，绝不原地重复点击。
+   - 若目标按钮/输入框出现在“可见控件参考”中，**优先直接使用其提供的 center=(cx,cy) 作为 x, y**。
    - 优先使用确定性快捷键（如浏览器聚焦地址栏用 ["ctrl","l"]、页面查找用 ["ctrl","f"]、确认用 ["enter"]、全选删除用 ["ctrl","a"] + ["backspace"]）。
 3. 合并确定性连招以提速：
    - 对于明确连续动作（如“点击输入框 -> 输入关键词 -> 按回车”），可在单次 actions 数组中一次返回 2~3 个动作连续执行，减少等待截屏回合。
@@ -54,6 +56,10 @@ class StepModelAdapter(ABC):
 
     provider_name: str = ""
     model_name: str = ""
+
+    def reset_session(self) -> None:
+        """Reset any per-task multi-turn conversation state after a task ends."""
+        return None
 
     @abstractmethod
     async def next_plan(

@@ -25,6 +25,7 @@ from skydive.adapters.base import StepModelAdapter
 from skydive.core.config import AppConfig
 from skydive.core.coords import NormBox
 from skydive.core.memory import ExperienceStore
+from skydive.core.vision_aid import annotate_frame_for_model
 from skydive.core.protocol import Action, ActionType, ProtocolError, RunMode, classify_action_risk
 from skydive.core.safety import ActionLogger, BudgetSnapshot, TaskBudgetTracker
 from skydive.pal.interfaces import (
@@ -172,6 +173,45 @@ class RunResult:
     budget: BudgetSnapshot
 
 
+def focus_windows_app_window(app_name: str) -> bool:
+    """Bring an already-running top-level window matching app_name to the foreground (Windows)."""
+    if sys.platform != "win32":
+        return False
+    tokens = _app_search_tokens(app_name)
+    if not tokens:
+        return False
+    try:
+        import ctypes
+
+        user32 = ctypes.windll.user32
+        matched_hwnds: list[int] = []
+
+        @ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+        def _enum_cb(hwnd: int, _lparam: int) -> bool:
+            if not user32.IsWindowVisible(hwnd):
+                return True
+            length = user32.GetWindowTextLengthW(hwnd)
+            if length <= 0:
+                return True
+            buf = ctypes.create_unicode_buffer(length + 1)
+            user32.GetWindowTextW(hwnd, buf, length + 1)
+            title = buf.value.lower()
+            if any(tok in title for tok in tokens) and "skydive" not in title:
+                matched_hwnds.append(hwnd)
+                return False
+            return True
+
+        user32.EnumWindows(_enum_cb, 0)
+        if matched_hwnds:
+            hwnd = matched_hwnds[0]
+            user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            user32.SetForegroundWindow(hwnd)
+            return True
+    except Exception:
+        return False
+    return False
+
+
 class SteppedEngine:
     """Platform-independent stepped control loop backed by PAL drivers."""
 
@@ -205,6 +245,13 @@ class SteppedEngine:
         self._stop_reason: str | None = None
         self._stop_event = asyncio.Event()
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._pending_guidance: list[str] = []
+
+    def inject_guidance(self, text: str) -> None:
+        """Inject a mid-task user voice correction/refinement for the next reasoning step."""
+        clean = (text or "").strip()
+        if clean:
+            self._pending_guidance.append(clean)
 
     def request_stop(self, reason: str = "manual_stop") -> None:
         if not self._stop_reason:
@@ -298,6 +345,9 @@ class SteppedEngine:
             for suffix in ("客户端", "软件", "应用", "程序"):
                 if cleaned_key.endswith(suffix) and len(cleaned_key) > len(suffix):
                     cleaned_key = cleaned_key[: -len(suffix)].strip()
+            if focus_windows_app_window(raw):
+                time.sleep(0.35)
+                return f"[前置切换窗口] {raw}"
             cmd = _APP_SHORTCUTS.get(cleaned_key)
             if cmd:
                 subprocess.Popen(cmd)
@@ -327,6 +377,7 @@ class SteppedEngine:
         opened_targets: set[str] = set()
         consecutive_errors = 0
         stagnant_steps = 0
+        last_click: tuple[float, float] | None = None
 
         if instruction and mode == RunMode.AUTO:
             past_hints = self.memory.format_prompt_hints(instruction, top_k=2)
@@ -411,13 +462,25 @@ class SteppedEngine:
                     except (asyncio.TimeoutError, Exception):
                         ui_elements = None
 
+                if self._pending_guidance:
+                    while self._pending_guidance:
+                        g = self._pending_guidance.pop(0)
+                        history.append(f"[用户实时插话新指示] {g}（请立刻按此新指示调整操作）")
+                        self._emit_status(f"收到插话：{g}", tracker)
+
+                model_frame = annotate_frame_for_model(
+                    frame,
+                    last_click=last_click,
+                    stagnant=(stagnant_steps >= 1),
+                )
+
                 self._emit_status(f"第 {tracker.snapshot.steps + 1} 步：大脑思考中...", tracker)
 
                 try:
                     plan_task = asyncio.create_task(
                         self.adapter.next_plan(
                             instruction=instruction,
-                            frame=frame,
+                            frame=model_frame,
                             mode=mode.value,
                             history=history,
                             ui_elements=ui_elements,
@@ -533,6 +596,11 @@ class SteppedEngine:
                             return RunResult("error", msg, tracker.snapshot)
                         continue
 
+                    if action.type in (ActionType.CLICK, ActionType.DOUBLE_CLICK, ActionType.RIGHT_CLICK) and action.x is not None and action.y is not None:
+                        last_click = (float(action.x), float(action.y))
+                    else:
+                        last_click = None
+
                     elapsed_ms = round((time.perf_counter() - step_t0) * 1000, 1)
                     if history and history[-1] == summary:
                         history.append(f"[防原地打转提醒] 刚才已重复执行过「{summary}」，若界面未变化请换坐标或换操作方式！")
@@ -571,6 +639,8 @@ class SteppedEngine:
                     await asyncio.wait_for(self._stop_event.wait(), timeout=0.25)
         finally:
             self._loop = None
+            with contextlib.suppress(Exception):
+                self.adapter.reset_session()
             if self.stop_hook is not None:
                 self.stop_hook.stop()
             if self.overlay is not None and mode == RunMode.AUTO:

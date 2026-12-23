@@ -7,6 +7,7 @@ a clean per-step temporary working directory containing the fresh screenshot.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 import subprocess
@@ -61,6 +62,21 @@ def _kill_process_tree(proc: asyncio.subprocess.Process) -> None:
             pass
 
 
+def _extract_codex_thread_id(stdout_text: str) -> str:
+    for line in stdout_text.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except Exception:
+            continue
+        tid = obj.get("thread_id")
+        if isinstance(tid, str) and tid:
+            return tid
+    return ""
+
+
 def _build_cli_command(
     cli_tool: str,
     model: str,
@@ -68,6 +84,7 @@ def _build_cli_command(
     *,
     shot_path: Path | None = None,
     output_file: Path | None = None,
+    session_id: str = "",
 ) -> tuple[list[str], str | None]:
     tool = cli_tool.strip().lower()
     exe = _find_native_codex_exe() if tool == "codex" else None
@@ -103,24 +120,39 @@ def _build_cli_command(
             cmd += ["--model", model]
         return cmd, prompt
     if tool == "codex":
-        cmd = base + [
-            "exec",
-            "--skip-git-repo-check",
-            "--ephemeral",
-            "--ignore-user-config",
-            "--no-read-memories",
-            "--no-subagents",
-            "--web-search",
-            "disabled",
-            "--sandbox",
-            "read-only",
-            "--color",
-            "never",
-            "--effort",
-            "low",
-            "--reasoning-summary",
-            "none",
-        ]
+        if session_id:
+            cmd = base + [
+                "exec",
+                "resume",
+                session_id,
+                "--skip-git-repo-check",
+                "--ignore-user-config",
+                "--web-search",
+                "disabled",
+                "--effort",
+                "low",
+                "--reasoning-summary",
+                "none",
+            ]
+        else:
+            cmd = base + [
+                "exec",
+                "--skip-git-repo-check",
+                "--ignore-user-config",
+                "--no-read-memories",
+                "--no-subagents",
+                "--web-search",
+                "disabled",
+                "--sandbox",
+                "read-only",
+                "--color",
+                "never",
+                "--effort",
+                "low",
+                "--reasoning-summary",
+                "none",
+                "--json",
+            ]
         if shot_path is not None:
             cmd += ["-i", str(shot_path)]
         if output_file is not None:
@@ -139,6 +171,10 @@ class LocalCLIAdapter(StepModelAdapter):
         self.cli_tool = cli_tool.strip().lower() or "agy"
         self.provider_name = f"cli_{self.cli_tool}"
         self.model_name = model.strip()
+        self._session_id: str = ""
+
+    def reset_session(self) -> None:
+        self._session_id = ""
 
     async def next_plan(
         self,
@@ -154,14 +190,24 @@ class LocalCLIAdapter(StepModelAdapter):
             shot_path = Path(tmp) / "screen.jpg"
             shot_path.write_bytes(frame.jpeg_bytes)
 
-            lines = [
-                SYSTEM_PROMPT,
-                f"当前桌面截图文件：{shot_path}",
-                f"用户指令：{instruction}",
-                f"运行模式：{'教学指引(画框为主)' if mode == 'guide' else '自动操控(直接执行)'}",
-            ]
-            if history:
-                lines.append("已执行历史：\n" + "\n".join(history[-6:]))
+            is_codex_resume = self.cli_tool == "codex" and bool(self._session_id)
+            if is_codex_resume:
+                # Multi-turn continuity: reuse existing Codex thread without re-sending SYSTEM_PROMPT
+                lines = [
+                    f"继续完成任务：{instruction}",
+                    f"最新桌面截图已附带（含 0~1000 标尺网格）。",
+                ]
+                if history:
+                    lines.append("最近执行与反馈：\n" + "\n".join(history[-4:]))
+            else:
+                lines = [
+                    SYSTEM_PROMPT,
+                    f"当前桌面截图文件：{shot_path}",
+                    f"用户指令：{instruction}",
+                    f"运行模式：{'教学指引(画框为主)' if mode == 'guide' else '自动操控(直接执行)'}",
+                ]
+                if history:
+                    lines.append("已执行历史：\n" + "\n".join(history[-6:]))
             if ui_elements:
                 hints = [
                     f"- {el.control_type}:{el.name} center=({(el.box.x1 + el.box.x2) / 2:.0f},{(el.box.y1 + el.box.y2) / 2:.0f}) box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
@@ -178,6 +224,7 @@ class LocalCLIAdapter(StepModelAdapter):
                 prompt,
                 shot_path=shot_path,
                 output_file=out_file if self.cli_tool == "codex" else None,
+                session_id=self._session_id if is_codex_resume else "",
             )
             env = os.environ.copy()
             env["GEMINI_CLI_TRUST_WORKSPACE"] = "true"
@@ -203,12 +250,19 @@ class LocalCLIAdapter(StepModelAdapter):
                 except Exception:
                     pass
                 raise
+            stdout_text = (stdout_b.decode("utf-8", errors="ignore") if stdout_b else "").strip()
+            if self.cli_tool == "codex" and not is_codex_resume:
+                tid = _extract_codex_thread_id(stdout_text)
+                if tid:
+                    self._session_id = tid
             output = ""
             if self.cli_tool == "codex" and out_file.exists():
                 output = out_file.read_text(encoding="utf-8", errors="ignore").strip()
             if not output:
-                output = (stdout_b.decode("utf-8", errors="ignore") if stdout_b else "").strip()
+                output = stdout_text
             if not output:
+                if is_codex_resume:
+                    self._session_id = ""
                 err = (stderr_b.decode("utf-8", errors="ignore") if stderr_b else "").strip()
                 raise RuntimeError(f"CLI ({self.cli_tool}) 无输出 (code={proc.returncode}): {err[:240]}")
             return parse_action_payload(output)

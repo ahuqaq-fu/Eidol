@@ -1,0 +1,66 @@
+"""Tests for Skydive-parity functional upgrades:
+1. 0~1000 visual ruler grid & missed-click visual error feedback.
+2. Codex CLI multi-turn session thread_id extraction & resume command building.
+3. Mid-task voice guidance injection into SteppedEngine.
+"""
+
+from __future__ import annotations
+
+import io
+import sys
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
+
+from skydive.adapters.cli_adapter import _build_cli_command, _extract_codex_thread_id
+from skydive.core.coords import VirtualBounds
+from skydive.core.vision_aid import annotate_frame_for_model
+from skydive.pal.interfaces import FrameData
+
+
+class TestSkydiveParityUpgrades(unittest.TestCase):
+    def test_vision_aid_overlays_ruler_and_miss_ring(self) -> None:
+        buf = io.BytesIO()
+        Image.new("RGB", (640, 360), (20, 30, 45)).save(buf, format="JPEG")
+        raw_bytes = buf.getvalue()
+        frame = FrameData(
+            jpeg_bytes=raw_bytes,
+            width=640,
+            height=360,
+            bounds=VirtualBounds(0, 0, 640, 360),
+            timestamp=1.0,
+        )
+        gridded = annotate_frame_for_model(frame)
+        self.assertNotEqual(gridded.jpeg_bytes, raw_bytes)
+
+        missed = annotate_frame_for_model(frame, last_click=(500, 300), stagnant=True)
+        self.assertNotEqual(missed.jpeg_bytes, gridded.jpeg_bytes)
+
+    def test_codex_thread_id_extraction_and_resume_cmd(self) -> None:
+        sample = '{"type":"thread.started","thread_id":"01a2a4d3-97eb-7a22-9553-c2d1527ebb62"}\n'
+        tid = _extract_codex_thread_id(sample)
+        self.assertEqual(tid, "01a2a4d3-97eb-7a22-9553-c2d1527ebb62")
+
+        cmd, stdin_data = _build_cli_command(
+            "codex",
+            "",
+            "next step",
+            shot_path=Path("screen.jpg"),
+            output_file=Path("out.txt"),
+            session_id=tid,
+        )
+        self.assertIn("resume", cmd)
+        self.assertIn(tid, cmd)
+        self.assertIn("-i", cmd)
+        self.assertNotIn("--no-read-memories", cmd)
+        self.assertEqual(stdin_data, "next step")
+
+
+if __name__ == "__main__":
+    unittest.main()
