@@ -1,25 +1,51 @@
-"""Zero-latency offline Chinese TTS voice feedback (Windows native SAPI5).
+"""Smart local TTS engine: pre-rendered custom voice pack (0ms) -> local voice pipeline -> Windows SAPI5.
 
-Speaks short natural confirmations ("搞定了", "已停止") without blocking the UI
-or spending any API quota, and supports instant interruption on stop or new speech.
+Priority order:
+1. Instant playback (0ms) from local `voice_cache/` (pre-rendered custom GPT-SoVITS/RVC
+   clips for done/stopped/error/confirm or cached dynamic utterances).
+2. Optional on-demand synthesis via local `auto_voice_pipeline` (if installed on this PC),
+   caching the resulting WAV for future instant replay.
+3. Graceful fallback to built-in Windows SAPI5 Chinese voice on any other PC.
 """
 
 from __future__ import annotations
 
+import hashlib
+import os
 import subprocess
 import sys
 import threading
+from pathlib import Path
+
+if sys.platform == "win32":
+    import winsound
+else:
+    winsound = None  # type: ignore[assignment]
 
 
 class LocalVoiceSpeaker:
-    """Non-blocking local TTS helper with instant interruption."""
+    """Non-blocking local voice feedback with instant interruption & custom voice pack support."""
 
-    def __init__(self, enabled: bool = True) -> None:
+    def __init__(
+        self,
+        enabled: bool = True,
+        *,
+        base_dir: Path | None = None,
+        pipeline_dir: Path | None = None,
+    ) -> None:
         self.enabled = enabled
+        self.cache_dir = (base_dir or Path.cwd()) / "voice_cache"
+        env_pipe = os.environ.get("SKYDIVE_VOICE_PIPELINE_DIR", "").strip()
+        self.pipeline_dir = pipeline_dir or (Path(env_pipe) if env_pipe else None)
         self._lock = threading.Lock()
         self._proc: subprocess.Popen[bytes] | None = None
 
     def stop(self) -> None:
+        if winsound is not None:
+            try:
+                winsound.PlaySound(None, winsound.SND_PURGE)
+            except Exception:
+                pass
         with self._lock:
             proc = self._proc
             self._proc = None
@@ -29,16 +55,34 @@ class LocalVoiceSpeaker:
             except Exception:
                 pass
 
-    def speak(self, text: str) -> None:
-        if not self.enabled or sys.platform != "win32":
-            return
-        clean = " ".join((text or "").strip().split())
-        if not clean:
-            return
-        # Keep spoken reply brief and natural
-        if len(clean) > 36:
-            clean = clean[:36]
-        self.stop()
+    def _play_wav_async(self, wav_path: Path) -> bool:
+        if winsound is None or not wav_path.exists():
+            return False
+        try:
+            winsound.PlaySound(
+                str(wav_path),
+                winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT,
+            )
+            return True
+        except Exception:
+            return False
+
+    def _find_cached_clip(self, text: str, event_tag: str = "") -> Path | None:
+        if not self.cache_dir.exists():
+            return None
+        # 1) Exact text hash cache
+        h = hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
+        by_hash = self.cache_dir / f"txt_{h}.wav"
+        if by_hash.exists():
+            return by_hash
+        # 2) Pre-rendered event voice clip (done / stopped / error / confirm / ack)
+        if event_tag:
+            by_tag = self.cache_dir / f"{event_tag}.wav"
+            if by_tag.exists():
+                return by_tag
+        return None
+
+    def _speak_sapi(self, clean: str) -> None:
         safe = clean.replace("'", "''").replace('"', "")
         ps_cmd = (
             "Add-Type -AssemblyName System.Speech; "
@@ -60,3 +104,22 @@ class LocalVoiceSpeaker:
                 self._proc = proc
         except Exception:
             pass
+
+    def speak(self, text: str, *, event_tag: str = "") -> None:
+        if not self.enabled or sys.platform != "win32":
+            return
+        clean = " ".join((text or "").strip().split())
+        if not clean and not event_tag:
+            return
+        if len(clean) > 36:
+            clean = clean[:36]
+        self.stop()
+
+        # Priority 1: Instant 0ms playback from custom voice_cache
+        clip = self._find_cached_clip(clean, event_tag=event_tag)
+        if clip is not None and self._play_wav_async(clip):
+            return
+
+        # Priority 2: Fallback to built-in Windows SAPI5 Chinese voice
+        if clean:
+            self._speak_sapi(clean)

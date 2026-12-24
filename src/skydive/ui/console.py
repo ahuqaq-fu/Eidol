@@ -379,7 +379,7 @@ class MinimalConsoleWindow(QMainWindow):
         self._engine: SteppedEngine | None = None
         self._voice_listener: VoiceCommandListener | None = None
         self._stream_transcriber: StreamingTranscriber | None = None
-        self._speaker = LocalVoiceSpeaker(enabled=True)
+        self._speaker = LocalVoiceSpeaker(enabled=True, base_dir=config_path.parent)
         self._provider_statuses: dict[str, ProviderStatus] = {}
         self._worker_thread: threading.Thread | None = None
         self._force_quit = False
@@ -939,6 +939,7 @@ class MinimalConsoleWindow(QMainWindow):
         return holder[0]
 
     def _on_confirm_high_risk(self, action: Action, reasons: list[str], evt: threading.Event, holder: list[bool]) -> None:
+        self._speaker.speak("这个操作需要你确认一下", event_tag="confirm")
         detail = "\n".join(f"- {r}" for r in reasons)
         reply = QMessageBox.warning(
             self,
@@ -1153,9 +1154,11 @@ class MinimalConsoleWindow(QMainWindow):
         self.floating_bar.finish_task_board(result.status, result.message)
         if result.status == "done":
             spoken = result.message.split("（")[0].strip() or "搞定了"
-            self._speaker.speak(spoken)
+            self._speaker.speak(spoken, event_tag="done")
         elif result.status == "stopped":
-            self._speaker.speak("已停止")
+            self._speaker.speak("已停止", event_tag="stopped")
+        elif result.status == "error":
+            self._speaker.speak("遇到一点问题，已暂停", event_tag="error")
         if self._voice_listener is not None:
             self._voice_listener.set_busy_locked(False)
             self.floating_bar.set_running_state(True, "继续听你说话...")

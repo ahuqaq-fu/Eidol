@@ -13,6 +13,7 @@ build/
 .env.*
 config.json
 memory/
+voice_cache/
 logs/
 debug_shots/
 *.log
