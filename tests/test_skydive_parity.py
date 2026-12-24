@@ -77,6 +77,31 @@ class TestSkydiveParityUpgrades(unittest.TestCase):
         self.assertNotIn("--no-read-memories", cmd)
         self.assertEqual(stdin_data, "next step")
 
+    def test_mcp_server_initialize_and_tools_list(self) -> None:
+        from skydive.mcp_server import SkydiveMCPServer
+
+        srv = SkydiveMCPServer()
+        init_resp = srv.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        self.assertIsNotNone(init_resp)
+        self.assertEqual(init_resp["result"]["serverInfo"]["name"], "skydive-local-mcp")
+
+        tools_resp = srv.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+        tool_names = {t["name"] for t in tools_resp["result"]["tools"]}
+        self.assertTrue(
+            {"desktop_capture", "desktop_ocr_elements", "desktop_click", "desktop_open_app"}.issubset(tool_names)
+        )
+
+        # High-risk hotkey must be blocked by built-in safety guard
+        block_resp = srv.handle_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/call",
+                "params": {"name": "desktop_hotkey", "arguments": {"keys": ["win", "r"]}},
+            }
+        )
+        self.assertTrue(block_resp["result"]["isError"])
+
 
 if __name__ == "__main__":
     unittest.main()

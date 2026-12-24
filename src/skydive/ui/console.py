@@ -34,6 +34,7 @@ from PyQt6.QtWidgets import (
 )
 
 from skydive.adapters.live_transcribe import StreamingTranscriber, is_stop_command
+from skydive.adapters.local_asr import LocalOfflineTranscriber
 from skydive.adapters.router import create_step_adapter
 from skydive.core.audio import VoiceCommandListener
 from skydive.core.config import (
@@ -443,6 +444,13 @@ class MinimalConsoleWindow(QMainWindow):
         self.secret_btn.clicked.connect(self._open_secret_dialog)
         sec_row.addWidget(self.secret_btn)
 
+        self.tts_toggle_btn = QPushButton("🔊 播报")
+        self.tts_toggle_btn.setCheckable(True)
+        self.tts_toggle_btn.setChecked(True)
+        self.tts_toggle_btn.setToolTip("开启/静音任务完成后的本地离线中文语音播报")
+        self.tts_toggle_btn.toggled.connect(self._on_tts_toggled)
+        sec_row.addWidget(self.tts_toggle_btn)
+
         bar_btn = QPushButton("✨ 悬浮球")
         bar_btn.setToolTip("显示或隐藏屏幕顶部的悬浮形象（右键悬浮球可秒切极光光核 / 极光飞翼）")
         bar_btn.clicked.connect(self._toggle_floating_bar)
@@ -670,6 +678,12 @@ class MinimalConsoleWindow(QMainWindow):
                     "padding: 5px 9px; font-size: 11px;"
                 )
 
+    def _on_tts_toggled(self, checked: bool) -> None:
+        self._speaker.enabled = bool(checked)
+        self.tts_toggle_btn.setText("🔊 播报" if checked else "🔇 静音")
+        if not checked:
+            self._speaker.stop()
+
     def _on_mascot_combo_changed(self, _index: int) -> None:
         style = str(self.mascot_combo.currentData() or "aurora_core")
         self.cfg.mascot_style = style
@@ -814,7 +828,8 @@ class MinimalConsoleWindow(QMainWindow):
         if checked:
             self._persist_ui_config()
             gemini_key = get_secret("GEMINI_API_KEY")
-            # Prefer real-time streaming transcription (gemini-transcribe-live-1) in VAD mode when key exists.
+            # Prefer real-time streaming transcription (gemini-transcribe-live-1) when Gemini Key exists;
+            # otherwise seamlessly fall back to zero-key Windows native offline speech recognition!
             if gemini_key and self.cfg.voice.trigger_mode == "vad":
                 self._stream_transcriber = StreamingTranscriber(
                     api_key=gemini_key,
@@ -831,7 +846,24 @@ class MinimalConsoleWindow(QMainWindow):
                 )
                 self._stream_transcriber.start()
                 self.floating_bar.set_running_state(True, "待命 · 请说话")
-                self._append_log(f"[实时语音] 已开麦待命（说话时显示“正在识别文字”）-> {self._current_provider()}")
+                self._append_log(f"[实时语音] 已开麦待命（云端流式识别）-> {self._current_provider()}")
+                return
+
+            if not gemini_key:
+                self._stream_transcriber = LocalOfflineTranscriber(
+                    on_level=lambda lv: self._signals.mic_level.emit(lv),
+                    on_speech_start=lambda: self._signals.speech_started.emit(),
+                    on_speech_end=lambda: self._signals.speech_ended.emit(),
+                    on_interim=lambda txt: self._signals.interim_caption.emit(txt),
+                    on_final=lambda txt: self._signals.final_transcript.emit(txt),
+                    on_stop_command=lambda txt: self._signals.voice_stop_requested.emit(txt),
+                    on_error=lambda err: self._signals.status_updated.emit(err, BudgetSnapshot()),
+                )
+                self._stream_transcriber.start()
+                self.floating_bar.set_running_state(True, "待命 · 离线听写")
+                self._append_log(
+                    f"[离线语音] 未检测到 GEMINI_API_KEY，已自动启用 Windows 本地离线语音识别 -> {self._current_provider()}"
+                )
                 return
 
             if self._voice_listener is None:

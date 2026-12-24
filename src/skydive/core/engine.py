@@ -26,6 +26,7 @@ from skydive.core.config import AppConfig
 from skydive.core.coords import NormBox
 from skydive.core.memory import ExperienceStore
 from skydive.core.vision_aid import annotate_frame_for_model
+from skydive.pal.windows.ocr import get_windows_ocr
 from skydive.core.protocol import Action, ActionType, ProtocolError, RunMode, classify_action_risk
 from skydive.core.safety import ActionLogger, BudgetSnapshot, TaskBudgetTracker
 from skydive.pal.interfaces import (
@@ -452,15 +453,33 @@ class SteppedEngine:
                 else:
                     stagnant_steps = 0
 
-                ui_elements = None
+                ui_elements: list[UIElement] = []
                 if self.accessibility is not None and self.accessibility.is_available():
                     try:
-                        ui_elements = await asyncio.wait_for(
-                            asyncio.to_thread(self.accessibility.query_visible, 35),
+                        uia_res = await asyncio.wait_for(
+                            asyncio.to_thread(self.accessibility.query_visible, 30),
                             timeout=0.8,
                         )
+                        if uia_res:
+                            ui_elements.extend(uia_res)
                     except (asyncio.TimeoutError, Exception):
-                        ui_elements = None
+                        pass
+
+                # Supplement with fast Windows native WinRT OCR (~0.3s) for Electron/custom UIs
+                if sys.platform == "win32" and len(ui_elements) < 18:
+                    try:
+                        ocr_res = await asyncio.wait_for(
+                            asyncio.to_thread(get_windows_ocr().recognize_frame, frame, 30),
+                            timeout=1.1,
+                        )
+                        if ocr_res:
+                            existing_names = {el.name.strip().lower() for el in ui_elements}
+                            for oel in ocr_res:
+                                if oel.name.strip().lower() not in existing_names:
+                                    ui_elements.append(oel)
+                                    existing_names.add(oel.name.strip().lower())
+                    except (asyncio.TimeoutError, Exception):
+                        pass
 
                 if self._pending_guidance:
                     while self._pending_guidance:

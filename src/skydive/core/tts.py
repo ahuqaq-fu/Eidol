@@ -43,7 +43,9 @@ class LocalVoiceSpeaker:
         ps_cmd = (
             "Add-Type -AssemblyName System.Speech; "
             "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
-            "$s.Rate = 2; $s.Volume = 90; "
+            "$zh = $s.GetInstalledVoices() | Where-Object { $_.VoiceInfo.Culture.Name -like 'zh*' } | Select-Object -First 1; "
+            "if ($zh) { $s.SelectVoice($zh.VoiceInfo.Name) }; "
+            "$s.Rate = 1; $s.Volume = 88; "
             f"$s.Speak('{safe}')"
         )
         creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)

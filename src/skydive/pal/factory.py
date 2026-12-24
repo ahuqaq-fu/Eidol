@@ -23,7 +23,23 @@ class PlatformDrivers:
     overlay: TransparentOverlay
 
 
-def create_platform_drivers(cfg: AppConfig, platform: str | None = None) -> PlatformDrivers:
+class _NullOverlay(TransparentOverlay):
+    def show_hint(self, box, label: str = "", *, duration_ms: int = 1500) -> None:
+        return None
+
+    def clear(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
+
+
+def create_platform_drivers(
+    cfg: AppConfig,
+    platform: str | None = None,
+    *,
+    enable_overlay: bool = True,
+) -> PlatformDrivers:
     """Instantiate OS-specific PAL drivers while keeping core & UI 100% OS-agnostic."""
     plat = platform or sys.platform
 
@@ -44,7 +60,7 @@ def create_platform_drivers(cfg: AppConfig, platform: str | None = None) -> Plat
             capturer=cap,
             executor=WinInputExecutor(),
             accessibility=WinAccessibilityTree(cap.get_virtual_bounds),
-            overlay=WinTransparentOverlay(cap.get_virtual_bounds),
+            overlay=WinTransparentOverlay(cap.get_virtual_bounds) if enable_overlay else _NullOverlay(),
         )
 
     if plat.startswith("linux"):
