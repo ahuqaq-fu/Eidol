@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
+import sys
 import threading
 from pathlib import Path
 
-from PyQt6.QtCore import QObject, Qt, pyqtSignal
+from PyQt6.QtCore import QObject, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
+    QAbstractSpinBox,
     QApplication,
     QComboBox,
     QDialog,
@@ -52,161 +55,196 @@ from skydive.core.safety import BudgetSnapshot
 from skydive.core.tts import LocalVoiceSpeaker
 from skydive.pal.factory import create_emergency_stop_hook, create_platform_drivers
 from skydive.ui.floating_bar import FloatingControlBar
+from skydive.ui.icons import (
+    icon_key,
+    icon_mic,
+    icon_orb,
+    icon_play,
+    icon_refresh,
+    icon_stop,
+    icon_volume,
+)
 
 _DARK_QSS = """
 QMainWindow, QDialog {
-    background-color: #0b101d;
+    background-color: #080b12;
     color: #e6eef8;
     font-family: "Microsoft YaHei UI";
     font-size: 12px;
 }
+QWidget#centralRoot {
+    background: transparent;
+}
 QFrame#card {
-    background-color: #131b2e;
-    border: 1px solid rgba(148, 163, 184, 38);
-    border-radius: 12px;
+    background-color: rgba(15, 21, 35, 192);
+    border: 1px solid rgba(255, 255, 255, 22);
+    border-radius: 14px;
 }
 QFrame#statusBarCard {
-    background-color: #101727;
+    background-color: rgba(13, 18, 30, 195);
     border: 1px solid rgba(56, 189, 248, 42);
     border-radius: 10px;
 }
 QLabel {
     color: #cbd5e1;
-}
-QLabel#brandTitle {
-    color: #f8fafc;
-    font-size: 17px;
-    font-weight: 700;
-}
-QLabel#brandSub {
-    color: #64748b;
-    font-size: 11px;
+    background: transparent;
 }
 QLabel#sectionTitle {
-    color: #7dd3fc;
-    font-size: 11px;
+    color: #e2e8f0;
+    font-size: 12px;
     font-weight: 700;
+    letter-spacing: 0.3px;
 }
 QLabel#usageText {
-    color: #cbd5e1;
+    color: #e2e8f0;
     font-size: 12px;
     font-weight: 600;
 }
 QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {
-    background-color: #0f1626;
+    background-color: rgba(10, 14, 24, 195);
     color: #f1f5f9;
-    border: 1px solid rgba(148, 163, 184, 52);
-    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 26);
+    border-radius: 9px;
     padding: 6px 10px;
     min-height: 20px;
 }
+QLineEdit:hover, QComboBox:hover, QSpinBox:hover, QDoubleSpinBox:hover {
+    border-color: rgba(56, 189, 248, 95);
+}
 QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
-    border-color: #38bdf8;
-    background-color: #111b30;
+    border-color: #2dd4bf;
+    background-color: rgba(14, 20, 34, 225);
 }
 QComboBox::drop-down {
     border: none;
-    width: 22px;
+    width: 24px;
+}
+QComboBox::down-arrow {
+    image: none;
+    border-left: 4px solid transparent;
+    border-right: 4px solid transparent;
+    border-top: 5px solid #94a3b8;
+    margin-right: 8px;
 }
 QComboBox QAbstractItemView {
-    background-color: #131b2e;
+    background-color: #101626;
     color: #f1f5f9;
-    border: 1px solid rgba(56, 189, 248, 90);
-    selection-background-color: #1d4ed8;
+    border: 1px solid rgba(56, 189, 248, 80);
+    border-radius: 8px;
+    selection-background-color: rgba(56, 189, 248, 70);
+    padding: 4px;
     outline: 0;
 }
 QLineEdit#instructionInput {
-    background-color: #0f1626;
-    border: 1px solid rgba(56, 189, 248, 80);
-    border-radius: 10px;
-    padding: 8px 12px;
+    background-color: rgba(10, 15, 26, 215);
+    border: 1px solid rgba(56, 189, 248, 78);
+    border-radius: 11px;
+    padding: 8px 14px;
     font-size: 13px;
     min-height: 22px;
 }
 QLineEdit#instructionInput:focus {
-    border-color: #38bdf8;
+    border-color: #2dd4bf;
 }
 QPlainTextEdit {
-    background-color: #0c1220;
+    background-color: rgba(9, 13, 22, 195);
     color: #dbeafe;
-    border: 1px solid rgba(148, 163, 184, 34);
-    border-radius: 10px;
-    padding: 8px 10px;
+    border: 1px solid rgba(255, 255, 255, 20);
+    border-radius: 12px;
+    padding: 10px 12px;
     font-family: "Cascadia Mono", "Consolas", "Microsoft YaHei UI";
     font-size: 12px;
 }
 QProgressBar {
-    background-color: #0f1626;
-    border: 1px solid rgba(148, 163, 184, 42);
+    background-color: rgba(10, 14, 24, 200);
+    border: 1px solid rgba(255, 255, 255, 22);
     border-radius: 6px;
 }
 QProgressBar::chunk {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #10b981, stop:0.65 #38bdf8, stop:1 #818cf8);
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #38bdf8, stop:0.35 #2dd4bf, stop:0.72 #fb923c, stop:1 #c084fc);
     border-radius: 5px;
 }
 QPushButton {
-    background-color: #1e293b;
+    background-color: rgba(255, 255, 255, 14);
     color: #e2e8f0;
-    border: 1px solid rgba(148, 163, 184, 52);
-    border-radius: 8px;
-    padding: 6px 13px;
+    border: 1px solid rgba(255, 255, 255, 24);
+    border-radius: 9px;
+    padding: 6px 12px;
     font-weight: 600;
 }
 QPushButton:hover {
-    background-color: #27364f;
-    border-color: rgba(56, 189, 248, 140);
+    background-color: rgba(255, 255, 255, 24);
+    border-color: rgba(56, 189, 248, 125);
 }
 QPushButton#primaryBtn {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0284c7, stop:1 #2563eb);
-    color: #ffffff;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0ea5e9, stop:0.55 #14b8a6, stop:1 #38bdf8);
+    color: #04131c;
     border: none;
     border-radius: 10px;
     padding: 8px 16px;
+    font-weight: 700;
 }
 QPushButton#primaryBtn:hover {
-    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0ea5e9, stop:1 #3b82f6);
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #38bdf8, stop:0.55 #2dd4bf, stop:1 #7dd3fc);
 }
 QPushButton#micToggleBtn {
-    background-color: #162436;
-    border: 1px solid rgba(16, 185, 129, 95);
-    color: #6ee7b7;
+    background-color: rgba(20, 184, 166, 26);
+    border: 1px solid rgba(45, 212, 191, 95);
+    color: #5eead4;
     border-radius: 10px;
     padding: 8px 14px;
 }
+QPushButton#micToggleBtn:hover {
+    background-color: rgba(20, 184, 166, 46);
+}
 QPushButton#micToggleBtn:checked {
-    background-color: #10b981;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #10b981, stop:1 #2dd4bf);
     border: none;
-    color: #052e16;
+    color: #042019;
 }
 QPushButton#stopBtn {
-    background-color: #dc2626;
+    background-color: rgba(239, 68, 68, 225);
     color: #ffffff;
     border: none;
     border-radius: 10px;
     padding: 8px 14px;
 }
 QPushButton#stopBtn:hover {
-    background-color: #ef4444;
+    background-color: #f87171;
 }
 QPushButton:disabled {
-    background-color: #161e2e;
+    background-color: rgba(255, 255, 255, 8);
     color: #475569;
-    border-color: rgba(148, 163, 184, 22);
+    border-color: rgba(255, 255, 255, 12);
 }
 QScrollBar:vertical {
     background: transparent;
-    width: 8px;
+    width: 7px;
     margin: 2px;
 }
 QScrollBar::handle:vertical {
-    background: rgba(148, 163, 184, 70);
-    border-radius: 4px;
+    background: rgba(148, 163, 184, 65);
+    border-radius: 3px;
     min-height: 24px;
 }
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
     height: 0px;
 }
 """
+
+
+def _load_ui_backdrop() -> QPixmap:
+    candidates = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "assets" / "ui_bg.jpg")
+    candidates.append(Path(__file__).resolve().parents[3] / "assets" / "ui_bg.jpg")
+    for p in candidates:
+        if p.exists():
+            pix = QPixmap(str(p))
+            if not pix.isNull():
+                return pix
+    return QPixmap()
 
 
 def build_app_icon() -> QIcon:
@@ -343,16 +381,40 @@ class MinimalConsoleWindow(QMainWindow):
         self._signals.voice_stop_requested.connect(self._on_voice_stop_requested)
 
         self._app_icon = build_app_icon()
+        self._bg_pixmap = _load_ui_backdrop()
         self.setWindowIcon(self._app_icon)
         self.setWindowTitle("SkydiveLocal - 桌面实时操控助手")
         self.setStyleSheet(_DARK_QSS)
-        self.resize(840, 620)
-        self.setMinimumSize(740, 520)
+        self.resize(860, 630)
+        self.setMinimumSize(760, 520)
         self._build_ui()
+        self._apply_win11_dark_titlebar()
 
         self.tray_icon: QSystemTrayIcon | None = None
         if enable_tray and QSystemTrayIcon.isSystemTrayAvailable():
             self._setup_tray()
+
+    def _apply_win11_dark_titlebar(self) -> None:
+        if sys.platform != "win32":
+            return
+        try:
+            hwnd = int(self.winId())
+            val = ctypes.c_int(1)
+            # DWMWA_USE_IMMERSIVE_DARK_MODE (20 on Win11/Win10 20H1+, fallback 19)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
+            # Match caption color to deep obsidian #080b12 (BGR 0x00120b08)
+            cap_col = ctypes.c_int(0x00120B08)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(cap_col), ctypes.sizeof(cap_col))
+        except Exception:
+            pass
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        if not self._bg_pixmap.isNull():
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+            p.drawPixmap(self.rect(), self._bg_pixmap)
+            p.end()
 
     def _setup_tray(self) -> None:
         tray = QSystemTrayIcon(self._app_icon, self)
@@ -416,6 +478,7 @@ class MinimalConsoleWindow(QMainWindow):
 
     def _build_ui(self) -> None:
         root = QWidget(self)
+        root.setObjectName("centralRoot")
         self.setCentralWidget(root)
         vbox = QVBoxLayout(root)
         vbox.setContentsMargins(16, 14, 16, 14)
@@ -429,29 +492,38 @@ class MinimalConsoleWindow(QMainWindow):
         cfg_vbox.setSpacing(10)
 
         sec_row = QHBoxLayout()
+        sec_row.setSpacing(8)
         sec1 = QLabel("大脑与语音配置")
         sec1.setObjectName("sectionTitle")
         sec_row.addWidget(sec1)
         sec_row.addStretch(1)
 
-        refresh_env_btn = QPushButton("🔄 检测模型")
+        refresh_env_btn = QPushButton("检测模型")
+        refresh_env_btn.setIcon(icon_refresh("#7dd3fc"))
+        refresh_env_btn.setIconSize(QSize(15, 15))
         refresh_env_btn.setToolTip("重新扫描本机已登录的 Codex / Gemini / Claude / Antigravity、API Key 与 Ollama")
         refresh_env_btn.clicked.connect(self._refresh_detected_providers)
         sec_row.addWidget(refresh_env_btn)
 
-        self.secret_btn = QPushButton("🔐 密钥")
+        self.secret_btn = QPushButton("密钥")
+        self.secret_btn.setIcon(icon_key("#5eead4"))
+        self.secret_btn.setIconSize(QSize(15, 15))
         self.secret_btn.setToolTip("在 Windows 系统凭据库加密保存 API Key（绝不明文保存）")
         self.secret_btn.clicked.connect(self._open_secret_dialog)
         sec_row.addWidget(self.secret_btn)
 
-        self.tts_toggle_btn = QPushButton("🔊 播报")
+        self.tts_toggle_btn = QPushButton("播报")
+        self.tts_toggle_btn.setIcon(icon_volume(False, "#fb923c"))
+        self.tts_toggle_btn.setIconSize(QSize(15, 15))
         self.tts_toggle_btn.setCheckable(True)
         self.tts_toggle_btn.setChecked(True)
         self.tts_toggle_btn.setToolTip("开启/静音任务完成后的本地离线中文语音播报")
         self.tts_toggle_btn.toggled.connect(self._on_tts_toggled)
         sec_row.addWidget(self.tts_toggle_btn)
 
-        bar_btn = QPushButton("✨ 悬浮球")
+        bar_btn = QPushButton("悬浮球")
+        bar_btn.setIcon(icon_orb("#c084fc"))
+        bar_btn.setIconSize(QSize(15, 15))
         bar_btn.setToolTip("显示或隐藏屏幕顶部的悬浮形象（右键悬浮球可秒切极光光核 / 极光飞翼）")
         bar_btn.clicked.connect(self._toggle_floating_bar)
         sec_row.addWidget(bar_btn)
@@ -507,6 +579,9 @@ class MinimalConsoleWindow(QMainWindow):
 
         grid.addWidget(QLabel("麦增益"), 3, 0)
         self.gain_spin = QDoubleSpinBox()
+        self.gain_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.gain_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.gain_spin.setFixedWidth(74)
         self.gain_spin.setRange(0.5, 6.0)
         self.gain_spin.setSingleStep(0.5)
         self.gain_spin.setDecimals(1)
@@ -546,13 +621,17 @@ class MinimalConsoleWindow(QMainWindow):
         self.instruction_input.returnPressed.connect(self._start_task)
         row3.addWidget(self.instruction_input, 1)
 
-        self.start_btn = QPushButton("▶ 开始执行")
+        self.start_btn = QPushButton("开始执行")
+        self.start_btn.setIcon(icon_play("#04131c"))
+        self.start_btn.setIconSize(QSize(15, 15))
         self.start_btn.setObjectName("primaryBtn")
         self.start_btn.setToolTip("执行当前输入的指令")
         self.start_btn.clicked.connect(self._start_task)
         row3.addWidget(self.start_btn)
 
-        self.mic_btn = QPushButton("🎙 开麦")
+        self.mic_btn = QPushButton("开麦")
+        self.mic_btn.setIcon(icon_mic("#5eead4"))
+        self.mic_btn.setIconSize(QSize(15, 15))
         self.mic_btn.setObjectName("micToggleBtn")
         self.mic_btn.setCheckable(True)
         self.mic_btn.setEnabled(True)
@@ -560,7 +639,9 @@ class MinimalConsoleWindow(QMainWindow):
         self.mic_btn.toggled.connect(self._on_mic_toggled)
         row3.addWidget(self.mic_btn)
 
-        self.stop_btn = QPushButton("■ 急停")
+        self.stop_btn = QPushButton("急停")
+        self.stop_btn.setIcon(icon_stop("#ffffff"))
+        self.stop_btn.setIconSize(QSize(14, 14))
         self.stop_btn.setObjectName("stopBtn")
         self.stop_btn.setEnabled(False)
         self.stop_btn.setToolTip("立刻停止当前任务（也可喊“停止”或双击 Esc）")
@@ -572,12 +653,18 @@ class MinimalConsoleWindow(QMainWindow):
         row2.setSpacing(10)
         row2.addWidget(QLabel("最大步数"))
         self.steps_spin = QSpinBox()
+        self.steps_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.steps_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.steps_spin.setFixedWidth(56)
         self.steps_spin.setRange(1, 500)
         self.steps_spin.setValue(self.cfg.limits.max_steps_per_task)
         row2.addWidget(self.steps_spin)
 
         row2.addWidget(QLabel("费用上限($)"))
         self.cost_spin = QDoubleSpinBox()
+        self.cost_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.cost_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.cost_spin.setFixedWidth(64)
         self.cost_spin.setRange(0.01, 50.0)
         self.cost_spin.setSingleStep(0.1)
         self.cost_spin.setDecimals(2)
@@ -586,14 +673,18 @@ class MinimalConsoleWindow(QMainWindow):
 
         row2.addWidget(QLabel("闲置断连(s)"))
         self.idle_spin = QSpinBox()
+        self.idle_spin.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
+        self.idle_spin.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.idle_spin.setFixedWidth(56)
         self.idle_spin.setRange(10, 3600)
         self.idle_spin.setValue(self.cfg.limits.idle_disconnect_seconds)
         row2.addWidget(self.idle_spin)
 
         row2.addWidget(QLabel("悬浮形象"))
         self.mascot_combo = QComboBox()
-        self.mascot_combo.addItem("极光光核 (极简科技)", "aurora_core")
-        self.mascot_combo.addItem("极光飞翼 (灵动萌宠)", "winged_pet")
+        self.mascot_combo.setMinimumWidth(130)
+        self.mascot_combo.addItem("极光光核", "aurora_core")
+        self.mascot_combo.addItem("极光飞翼", "winged_pet")
         midx = self.mascot_combo.findData(self.cfg.mascot_style)
         if midx >= 0:
             self.mascot_combo.setCurrentIndex(midx)
@@ -667,20 +758,21 @@ class MinimalConsoleWindow(QMainWindow):
             self.quota_note_label.setText(f"{prefix}{st.quota_note}")
             if st.available:
                 self.quota_note_label.setStyleSheet(
-                    "color: #93c5fd; background-color: rgba(30, 58, 138, 45); "
-                    "border: 1px solid rgba(56, 189, 248, 48); border-radius: 8px; "
-                    "padding: 5px 9px; font-size: 11px;"
+                    "color: #99f6e4; background-color: rgba(20, 184, 166, 26); "
+                    "border: 1px solid rgba(45, 212, 191, 58); border-radius: 9px; "
+                    "padding: 6px 10px; font-size: 11px;"
                 )
             else:
                 self.quota_note_label.setStyleSheet(
-                    "color: #fcd34d; background-color: rgba(120, 53, 15, 45); "
-                    "border: 1px solid rgba(251, 191, 36, 55); border-radius: 8px; "
-                    "padding: 5px 9px; font-size: 11px;"
+                    "color: #fed7aa; background-color: rgba(251, 146, 60, 26); "
+                    "border: 1px solid rgba(251, 146, 60, 62); border-radius: 9px; "
+                    "padding: 6px 10px; font-size: 11px;"
                 )
 
     def _on_tts_toggled(self, checked: bool) -> None:
         self._speaker.enabled = bool(checked)
-        self.tts_toggle_btn.setText("🔊 播报" if checked else "🔇 静音")
+        self.tts_toggle_btn.setText("播报" if checked else "静音")
+        self.tts_toggle_btn.setIcon(icon_volume(not checked, "#fb923c" if checked else "#64748b"))
         if not checked:
             self._speaker.stop()
 

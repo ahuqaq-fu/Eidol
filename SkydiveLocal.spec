@@ -9,7 +9,7 @@ a = Analysis(
     ['src/skydive/launcher.py'],
     pathex=['src'],
     binaries=[],
-    datas=[('assets/skydive.ico', 'assets')],
+    datas=[('assets/skydive.ico', 'assets'), ('assets/ui_bg.jpg', 'assets')],
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
