@@ -33,6 +33,7 @@ class ActionType(str, Enum):
     HIGHLIGHT = "highlight"
     OPEN_URL = "open_url"
     OPEN_APP = "open_app"
+    CREATE_FILE = "create_file"
     DONE = "done"
     ASK_USER = "ask_user"
 
@@ -51,6 +52,7 @@ class Action:
     text: str = ""
     url: str = ""
     app_name: str = ""
+    file_path: str = ""
     keys: list[str] = field(default_factory=list)
     scroll_delta: int = 0
     duration_ms: int = 0
@@ -82,6 +84,8 @@ class Action:
             payload["url"] = self.url
         if self.app_name:
             payload["app_name"] = self.app_name
+        if self.file_path:
+            payload["path"] = self.file_path
         if self.keys:
             payload["keys"] = list(self.keys)
         if self.scroll_delta:
@@ -179,6 +183,7 @@ def _parse_action(item: Any) -> Action:
         text=str(item.get("text", "")),
         url=str(item.get("url", "")),
         app_name=str(item.get("app_name", "")),
+        file_path=str(item.get("path", "") or item.get("file_path", "")),
         keys=[k.strip().lower() for k in keys_raw if k.strip()],
         scroll_delta=int(item.get("scroll_delta", 0) or 0),
         duration_ms=int(item.get("duration_ms", 0) or 0),
@@ -225,8 +230,6 @@ def classify_action_risk(
 ) -> list[str]:
     """Return human-readable risk reasons if an action requires confirmation."""
     reasons: list[str] = []
-    if action.high_risk:
-        reasons.append("模型主动标记为高危操作")
 
     if action.type == ActionType.HOTKEY and action.keys:
         actual = _normalize_combo(action.keys)

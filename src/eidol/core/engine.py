@@ -167,6 +167,60 @@ def try_local_fast_path(instruction: str) -> tuple[str, str] | None:
     return None
 
 
+def _write_minimal_docx(path: Path, text: str) -> None:
+    """Create a valid standard OpenXML .docx document using only Python stdlib."""
+    import zipfile
+    from xml.sax.saxutils import escape
+
+    paragraphs = [line for line in (text or "").replace("\r\n", "\n").split("\n")]
+    if not paragraphs:
+        paragraphs = [""]
+    body_xml = "".join(
+        f'<w:p><w:r><w:t xml:space="preserve">{escape(p)}</w:t></w:r></w:p>'
+        for p in paragraphs
+    )
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f"<w:body>{body_xml}<w:sectPr/></w:body></w:document>"
+    )
+    content_types = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+        "</Types>"
+    )
+    rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+        "</Relationships>"
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types)
+        zf.writestr("_rels/.rels", rels)
+        zf.writestr("word/document.xml", doc_xml)
+
+
+def _resolve_user_file_path(raw_path: str) -> Path:
+    s = (raw_path or "").strip().strip('"').strip("'")
+    if not s:
+        s = "桌面/新建文档.docx"
+    norm = s.replace("\\", "/")
+    lower = norm.lower()
+    desktop = Path.home() / "Desktop"
+    for prefix in ("桌面/", "desktop/", "~/desktop/"):
+        if lower.startswith(prefix):
+            return desktop / norm[len(prefix) :]
+    p = Path(s).expanduser()
+    if not p.is_absolute():
+        return desktop / p
+    return p
+
+
 @dataclass(slots=True)
 class RunResult:
     status: str  # "done" | "stopped" | "fused" | "privacy_blocked" | "ask_user" | "error"
@@ -364,6 +418,19 @@ class SteppedEngine:
                     subprocess.Popen([raw])
             time.sleep(0.8)
             return f"[启动软件] {raw}"
+        elif t == ActionType.CREATE_FILE:
+            dest = _resolve_user_file_path(action.file_path or action.app_name)
+            content = action.text or ""
+            if dest.suffix.lower() == ".docx":
+                _write_minimal_docx(dest, content)
+            else:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(content, encoding="utf-8")
+            if sys.platform == "win32":
+                with contextlib.suppress(Exception):
+                    os.startfile(str(dest))  # type: ignore[attr-defined]
+            time.sleep(0.5)
+            return f"[新建并打开文件] {dest.name}"
         else:
             raise ValueError(f"动作参数不完整或不支持执行: {action.to_dict()}")
         return f"[执行] {action.type.value}: {action.reason or action.text or action.keys}"
@@ -680,10 +747,10 @@ class SteppedEngine:
                         if cur_pos is not None:
                             dist_px = ((cur_pos[0] - last_ai_cursor_pos[0]) ** 2 + (cur_pos[1] - last_ai_cursor_pos[1]) ** 2) ** 0.5
                             if dist_px >= thr:
-                                self._emit_status("检测到你正在移动鼠标，礼让暂停 2.5 秒...", tracker)
+                                self._emit_status("检测到你正在移动鼠标，礼让暂停 1.2 秒...", tracker)
                                 self.logger.log_event("mouse_yield", dist_px=round(dist_px, 1))
                                 with contextlib.suppress(asyncio.TimeoutError):
-                                    await asyncio.wait_for(self._stop_event.wait(), timeout=2.5)
+                                    await asyncio.wait_for(self._stop_event.wait(), timeout=1.2)
                                 if self._stop_event.is_set():
                                     msg = f"已急停 ({self._stop_reason})"
                                     return RunResult("stopped", msg, tracker.snapshot)

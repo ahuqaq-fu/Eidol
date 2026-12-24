@@ -955,13 +955,14 @@ class MinimalConsoleWindow(QMainWindow):
     def _on_confirm_high_risk(self, action: Action, reasons: list[str], evt: threading.Event, holder: list[bool]) -> None:
         self._speaker.speak("这个操作需要你确认一下", event_tag="confirm")
         detail = "\n".join(f"- {r}" for r in reasons)
-        reply = QMessageBox.warning(
-            self,
-            "高危动作确认",
-            f"检测到高危动作，是否允许执行？\n\n动作：{action.to_dict()}\n原因：\n{detail}",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
+        box = QMessageBox(None)
+        box.setWindowFlags(box.windowFlags() | Qt.WindowType.WindowStaysOnTopHint)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("高危动作确认")
+        box.setText(f"检测到高危动作，是否允许执行？\n\n动作：{action.to_dict()}\n原因：\n{detail}")
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        box.setDefaultButton(QMessageBox.StandardButton.No)
+        reply = box.exec()
         holder[0] = reply == QMessageBox.StandardButton.Yes
         evt.set()
 

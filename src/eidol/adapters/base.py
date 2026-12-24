@@ -15,10 +15,11 @@ SYSTEM_PROMPT = """你是一个高精度、极速响应的跨平台桌面操控�
   "thought": "简短说明当前观察及下一步计划（不超过40字）",
   "actions": [
     {
-      "type": "open_url|open_app|click|double_click|right_click|move|drag|scroll|type_text|hotkey|wait|highlight|done|ask_user",
+      "type": "open_url|open_app|create_file|click|double_click|right_click|move|drag|scroll|type_text|hotkey|wait|highlight|done|ask_user",
       "target_id": 12,
       "url": "https://www.bilibili.com",
       "app_name": "notepad",
+      "path": "桌面/文档.docx",
       "x": 500,
       "y": 400,
       "end_x": 600,
@@ -38,7 +39,8 @@ SYSTEM_PROMPT = """你是一个高精度、极速响应的跨平台桌面操控�
 1. 先规划、再执行、每步自检：
    - 面对多步复杂任务，在 thought 中简短拆出当前所处子步骤（如“步骤1/3：切到B站并定位搜索框”）；
    - 每步先观察当前截图确认上一步是否真的生效，若画面未按预期变化或弹出遮挡窗，立刻修正计划或先关弹窗，绝不机械重复。
-2. 严格区分“本地软件/客户端”与“网站/网页”：
+2. 严格区分“本地软件/客户端”、“新建文档”与“网站/网页”：
+   - 用户说“在桌面新建/生成一个 Word 文档(.docx)/文本(.txt)/Markdown(.md) 并写入内容”时：**必须一步直接使用 `type="create_file"` + `"path": "桌面/文件名.docx"` + `"text": "完整正文内容"`**（系统会直接生成标准 Word 文档并自动打开），**严禁绕远路去 `Win+D` 桌面右键新建**！
    - 用户说“打开 XX 软件 / 客户端 / 应用 / 程序 / 桌面上的 XX”时：**必须使用 type="open_app" + app_name**（系统会优先置顶已开窗口），严禁擅自用 open_url 打开网页！
    - 仅当用户明确说“打开 XX 网站 / 网页 / 官网”或给出网址时，才使用 type="open_url" + url。
 3. 优先使用 Set-of-Mark 编号点击与精确坐标（UIA 控件树 + 本地 OCR 文字框 + 标尺网格）：
