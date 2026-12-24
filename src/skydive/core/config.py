@@ -54,7 +54,7 @@ class CaptureConfig:
 
 @dataclass(slots=True)
 class VoiceConfig:
-    trigger_mode: str = "push_or_toggle"  # "push_or_toggle" | "vad"
+    trigger_mode: str = "vad"  # "push_or_toggle" | "vad"
     sample_rate: int = 16000
     mute_while_acting: bool = True
     mic_gain: float = 2.0
