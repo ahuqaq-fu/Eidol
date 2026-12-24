@@ -14,8 +14,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from skydive.core.config import load_config
-from skydive.core.coords import (
+from eidol.core.config import load_config
+from eidol.core.coords import (
     NormBox,
     VirtualBounds,
     norm_box_to_pixel_rect,
@@ -23,14 +23,14 @@ from skydive.core.coords import (
     pixel_to_norm,
     pixel_to_win32_abs,
 )
-from skydive.core.protocol import (
+from eidol.core.protocol import (
     Action,
     ActionType,
     ProtocolError,
     classify_action_risk,
     parse_action_payload,
 )
-from skydive.pal import (
+from eidol.pal import (
     AccessibilityTree,
     EmergencyStopHook,
     InputExecutor,

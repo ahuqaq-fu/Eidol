@@ -11,9 +11,9 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from skydive.core.config import AppConfig
-from skydive.pal.factory import create_emergency_stop_hook, create_platform_drivers
-from skydive.pal.interfaces import (
+from eidol.core.config import AppConfig
+from eidol.pal.factory import create_emergency_stop_hook, create_platform_drivers
+from eidol.pal.interfaces import (
     AccessibilityTree,
     EmergencyStopHook,
     InputExecutor,

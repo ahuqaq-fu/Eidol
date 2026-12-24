@@ -13,8 +13,8 @@ if str(SRC) not in sys.path:
 
 from PyQt6.QtWidgets import QApplication
 
-from skydive.core.coords import NormBox, VirtualBounds
-from skydive.pal.windows.overlay import (
+from eidol.core.coords import NormBox, VirtualBounds
+from eidol.pal.windows.overlay import (
     WS_EX_LAYERED,
     WS_EX_NOACTIVATE,
     WS_EX_TRANSPARENT,

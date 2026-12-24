@@ -15,13 +15,13 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from skydive.adapters.base import StepModelAdapter
-from skydive.core.config import AppConfig, LimitsConfig, LoggingConfig
-from skydive.core.coords import VirtualBounds
-from skydive.core.engine import SteppedEngine
-from skydive.core.memory import ExperienceStore
-from skydive.core.protocol import Action, ActionPlan, ActionType
-from skydive.pal.interfaces import FrameData, InputExecutor, ScreenCapturer
+from eidol.adapters.base import StepModelAdapter
+from eidol.core.config import AppConfig, LimitsConfig, LoggingConfig
+from eidol.core.coords import VirtualBounds
+from eidol.core.engine import SteppedEngine
+from eidol.core.memory import ExperienceStore
+from eidol.core.protocol import Action, ActionPlan, ActionType
+from eidol.pal.interfaces import FrameData, InputExecutor, ScreenCapturer
 
 
 class _MockCap(ScreenCapturer):

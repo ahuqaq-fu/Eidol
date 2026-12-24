@@ -1,6 +1,6 @@
 # 贡献指南 (Contributing)
 
-欢迎为 `SkydiveLocal` 提交 Bug 反馈、功能建议以及跨平台适配（尤其是 Linux / macOS 的 PAL 驱动完善）。
+欢迎为 `Eidol` 提交 Bug 反馈、功能建议以及跨平台适配（尤其是 Linux / macOS 的 PAL 驱动完善）。
 
 ## 提交流程
 
@@ -15,7 +15,7 @@
    .venv/Scripts/python.exe -m pytest -q
    ```
 3. **保持改动最小化与代码整洁**：
-   - 平台相关代码统一放在 `src/skydive/pal/<os>/` 下，不要破坏核心层跨平台隔离。
+   - 平台相关代码统一放在 `src/eidol/pal/<os>/` 下，不要破坏核心层跨平台隔离。
    - **严禁提交任何个人密钥、`config.json`、`memory/`、`logs/` 或调试截图**。
 4. **提交 Pull Request**：按 PR 模板说明改动原因、影响范围及测试结果。
 

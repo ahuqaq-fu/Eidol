@@ -13,8 +13,8 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from skydive.pal.windows.capture import WinScreenCapturer
-from skydive.pal.windows.emergency_stop import (
+from eidol.pal.windows.capture import WinScreenCapturer
+from eidol.pal.windows.emergency_stop import (
     LLKHF_INJECTED,
     LLMHF_INJECTED,
     VK_ESCAPE,
@@ -23,7 +23,7 @@ from skydive.pal.windows.emergency_stop import (
     WM_MOUSEWHEEL,
     WinEmergencyStopHook,
 )
-from skydive.pal.windows.input_exec import (
+from eidol.pal.windows.input_exec import (
     get_clipboard_text,
     resolve_vk,
     set_clipboard_text,
@@ -60,7 +60,7 @@ class TestStep2WindowsBase(unittest.TestCase):
         self.assertEqual(resolve_vk("v"), ord("V"))
 
         original = get_clipboard_text()
-        sample = "SkydiveLocal 中文剪贴板验证 2026"
+        sample = "Eidol 中文剪贴板验证 2026"
         try:
             set_clipboard_text(sample)
             self.assertEqual(get_clipboard_text(), sample)

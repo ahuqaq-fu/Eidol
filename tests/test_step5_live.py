@@ -15,21 +15,21 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from skydive.adapters.gemini_live import (
+from eidol.adapters.gemini_live import (
     GeminiLiveSession,
     action_from_tool_args,
     build_desktop_tool_declarations,
 )
-from skydive.adapters.live_transcribe import is_meaningful_command, is_stop_command
-from skydive.adapters.vision_grounder import parse_grounding_json
-from skydive.core.audio import (
+from eidol.adapters.live_transcribe import is_meaningful_command, is_stop_command
+from eidol.adapters.vision_grounder import parse_grounding_json
+from eidol.core.audio import (
     AudioStreamManager,
     VoiceCommandListener,
     resample_and_gain_pcm16,
 )
-from skydive.core.config import AppConfig, LimitsConfig, SafetyConfig
-from skydive.core.coords import VirtualBounds
-from skydive.pal.interfaces import FrameData, InputExecutor, ScreenCapturer, TransparentOverlay
+from eidol.core.config import AppConfig, LimitsConfig, SafetyConfig
+from eidol.core.coords import VirtualBounds
+from eidol.pal.interfaces import FrameData, InputExecutor, ScreenCapturer, TransparentOverlay
 
 
 class _DummyCapturer(ScreenCapturer):

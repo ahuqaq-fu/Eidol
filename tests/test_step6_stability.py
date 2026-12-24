@@ -14,11 +14,11 @@ if str(SRC) not in sys.path:
 
 from PyQt6.QtWidgets import QApplication
 
-from skydive.core.config import delete_secret, get_secret, load_config, set_secret
-from skydive.core.safety import BudgetSnapshot
-from skydive.pal.windows.capture import WinScreenCapturer
-from skydive.pal.windows.input_exec import WinInputExecutor
-from skydive.ui.console import MinimalConsoleWindow
+from eidol.core.config import delete_secret, get_secret, load_config, set_secret
+from eidol.core.safety import BudgetSnapshot
+from eidol.pal.windows.capture import WinScreenCapturer
+from eidol.pal.windows.input_exec import WinInputExecutor
+from eidol.ui.console import MinimalConsoleWindow
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows-only stability acceptance")
