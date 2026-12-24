@@ -395,6 +395,8 @@ class MinimalConsoleWindow(QMainWindow):
         self.floating_bar.mic_toggled.connect(self._on_floating_mic_toggled)
         self.floating_bar.stop_clicked.connect(self._stop_task)
         self.floating_bar.style_toggled.connect(self._on_mascot_style_from_orb)
+        self.floating_bar.orb_long_hovered.connect(self._on_orb_long_hovered)
+        self.floating_bar.orb_poked.connect(self._on_orb_poked)
         self.floating_bar.quick_command_submitted.connect(
             lambda cmd: self._launch_brain_task(instruction=cmd, audio_wav=None)
             if not (self._worker_thread and self._worker_thread.is_alive())
@@ -894,14 +896,26 @@ class MinimalConsoleWindow(QMainWindow):
         self._append_log(f"[实时语音] {text}")
         self._launch_brain_task(instruction=text, audio_wav=None)
 
+    def _on_orb_long_hovered(self) -> None:
+        if self._worker_thread and self._worker_thread.is_alive():
+            return
+        self._speaker.speak("有事直接开口说就好啦", event_tag="hover")
+
+    def _on_orb_poked(self) -> None:
+        if self._worker_thread and self._worker_thread.is_alive():
+            return
+        self._speaker.speak("我在呢", event_tag="poke")
+
     def _on_voice_stop_requested(self, spoken_text: str) -> None:
         """Immediately halt the currently running task while keeping the mic alive for the next command."""
         if self._engine is not None and self._worker_thread and self._worker_thread.is_alive():
             self._engine.request_stop(f"voice_stop:{spoken_text}")
             self._append_log(f"[语音急停] 听到“{spoken_text}”，已立即终止当前任务！")
             self.floating_bar.set_running_state(True, f"已停止 ({spoken_text})")
+            self._speaker.speak("已停止", event_tag="stopped")
         else:
             self._append_log(f"[实时语音] 听到“{spoken_text}”（当前无运行中任务）")
+            self._speaker.speak("已停止", event_tag="stopped")
 
     def _on_mic_level(self, level: float) -> None:
         self.mic_level_bar.setValue(max(0, min(100, int(level * 100))))
@@ -1103,6 +1117,7 @@ class MinimalConsoleWindow(QMainWindow):
         label = instruction or "[语音指令]"
         self.floating_bar.set_running_state(True, "执行任务中")
         self.floating_bar.start_task_board(label)
+        self._speaker.speak("收到啦", event_tag="ack")
         self._append_log(f">>> 开始执行 ({self.cfg.active_provider} / {self.cfg.mode}): {label}")
 
         def runner() -> None:

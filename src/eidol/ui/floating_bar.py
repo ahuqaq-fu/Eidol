@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ctypes
 import math
+import random
 import time
 
 from PyQt6.QtCore import (
@@ -578,6 +579,8 @@ class FloatingControlBar(QWidget):
     stop_clicked = pyqtSignal()
     quick_command_submitted = pyqtSignal(str)
     style_toggled = pyqtSignal(str)
+    orb_long_hovered = pyqtSignal()
+    orb_poked = pyqtSignal()
 
     def __init__(self) -> None:
         super().__init__(None)
@@ -587,6 +590,14 @@ class FloatingControlBar(QWidget):
         self._dragged = False
         self._classic_mode = False
         self._step_history: list[str] = []
+        self._last_hover_voice_ts: float = 0.0
+        self._last_poke_voice_ts: float = 0.0
+        self._hover_lines: list[str] = [
+            "哈基米~ 有事直接说哦！",
+            "曼波！发呆不如让我干活~",
+            "鼠标停在我头上有点痒啦！",
+            "盯着我看这么久，想夸我吗？",
+        ]
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -604,6 +615,11 @@ class FloatingControlBar(QWidget):
         self._toolbar_retract_timer = QTimer(self)
         self._toolbar_retract_timer.setSingleShot(True)
         self._toolbar_retract_timer.timeout.connect(self._retract_toolbar_if_idle)
+
+        # Timer 3: playful voice & bubble when user hovers cursor on mascot for 2.2s
+        self._hover_timer = QTimer(self)
+        self._hover_timer.setSingleShot(True)
+        self._hover_timer.timeout.connect(self._on_long_hover)
 
         root_row = QHBoxLayout(self)
         root_row.setContentsMargins(0, 0, 0, 0)
@@ -1007,7 +1023,30 @@ class FloatingControlBar(QWidget):
         self.status_label.setText("聆听中" if checked else "待机")
         self.orb.set_state(active=False, listening=checked)
 
+    def enterEvent(self, event) -> None:  # noqa: N802
+        if not self._dragged and not self._classic_mode:
+            self._hover_timer.start(2200)
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        self._hover_timer.stop()
+        super().leaveEvent(event)
+
+    def _on_long_hover(self) -> None:
+        if self._dragged or self._classic_mode or self.orb._active:
+            return
+        if not self.orb.underMouse():
+            return
+        now = time.monotonic()
+        if now - self._last_hover_voice_ts < 12.0:
+            return
+        self._last_hover_voice_ts = now
+        self.orb.wake_up()
+        self._show_speech_bubble("", random.choice(self._hover_lines), auto_hide_ms=2800)
+        self.orb_long_hovered.emit()
+
     def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        self._hover_timer.stop()
         if event.button() == Qt.MouseButton.LeftButton:
             gp = event.globalPosition().toPoint()
             self._press_global = gp
@@ -1043,6 +1082,10 @@ class FloatingControlBar(QWidget):
                 self.orb.set_drag_motion(False)
             elif self.orb.geometry().contains(event.position().toPoint()):
                 self._toggle_drawer()
+                now = time.monotonic()
+                if not self.orb._active and (now - self._last_poke_voice_ts) >= 8.0:
+                    self._last_poke_voice_ts = now
+                    self.orb_poked.emit()
         self._drag_offset = None
         self._press_global = None
         self._last_drag_pos = None
