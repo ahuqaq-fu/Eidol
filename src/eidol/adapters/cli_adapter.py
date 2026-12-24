@@ -78,6 +78,40 @@ def _extract_codex_thread_id(stdout_text: str) -> str:
     return ""
 
 
+_CLI_HELP_CACHE: dict[tuple[str, tuple[str, ...]], str] = {}
+
+
+def _probe_help_text(base: list[str], subcmd: tuple[str, ...] = ()) -> str:
+    """Probe CLI --help once per process to safely guard optional flags across upstream versions."""
+    key = (base[-1].lower(), subcmd)
+    cached = _CLI_HELP_CACHE.get(key)
+    if cached is not None:
+        return cached
+    try:
+        creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+        res = subprocess.run(
+            [*base, *subcmd, "--help"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=4.0,
+            creationflags=creation_flags,
+            check=False,
+        )
+        text = (res.stdout or "") + "\n" + (res.stderr or "")
+    except Exception:
+        text = ""
+    _CLI_HELP_CACHE[key] = text
+    return text
+
+
+def _append_if_supported(cmd: list[str], help_text: str, flag: str, *values: str) -> None:
+    if not help_text or flag in help_text:
+        cmd.append(flag)
+        cmd.extend(values)
+
+
 def _build_cli_command(
     cli_tool: str,
     model: str,
@@ -132,39 +166,27 @@ def _build_cli_command(
             cmd += ["--model", model]
         return cmd, prompt
     if tool == "codex":
+        sub = ("exec", "resume") if session_id else ("exec",)
+        help_txt = _probe_help_text(base, sub)
         if session_id:
-            cmd = base + [
-                "exec",
-                "resume",
-                session_id,
-                "--skip-git-repo-check",
-                "--ignore-user-config",
-                "--web-search",
-                "disabled",
-                "--effort",
-                "low",
-                "--reasoning-summary",
-                "none",
-            ]
+            cmd = base + ["exec", "resume", session_id]
+            _append_if_supported(cmd, help_txt, "--skip-git-repo-check")
+            _append_if_supported(cmd, help_txt, "--ignore-user-config")
+            _append_if_supported(cmd, help_txt, "--web-search", "disabled")
+            _append_if_supported(cmd, help_txt, "--effort", "low")
+            _append_if_supported(cmd, help_txt, "--reasoning-summary", "none")
         else:
-            cmd = base + [
-                "exec",
-                "--skip-git-repo-check",
-                "--ignore-user-config",
-                "--no-read-memories",
-                "--no-subagents",
-                "--web-search",
-                "disabled",
-                "--sandbox",
-                "read-only",
-                "--color",
-                "never",
-                "--effort",
-                "low",
-                "--reasoning-summary",
-                "none",
-                "--json",
-            ]
+            cmd = base + ["exec"]
+            _append_if_supported(cmd, help_txt, "--skip-git-repo-check")
+            _append_if_supported(cmd, help_txt, "--ignore-user-config")
+            _append_if_supported(cmd, help_txt, "--no-read-memories")
+            _append_if_supported(cmd, help_txt, "--no-subagents")
+            _append_if_supported(cmd, help_txt, "--web-search", "disabled")
+            _append_if_supported(cmd, help_txt, "--sandbox", "read-only")
+            _append_if_supported(cmd, help_txt, "--color", "never")
+            _append_if_supported(cmd, help_txt, "--effort", "low")
+            _append_if_supported(cmd, help_txt, "--reasoning-summary", "none")
+            _append_if_supported(cmd, help_txt, "--json")
         if shot_path is not None:
             cmd += ["-i", str(shot_path)]
         if output_file is not None:
@@ -185,9 +207,11 @@ class LocalCLIAdapter(StepModelAdapter):
         self.model_name = model.strip()
         self._session_id: str = ""
         self._task_dir: tempfile.TemporaryDirectory[str] | None = None
+        self._consecutive_failures: int = 0
 
     def reset_session(self) -> None:
         self._session_id = ""
+        self._consecutive_failures = 0
         if self._task_dir is not None:
             try:
                 self._task_dir.cleanup()
@@ -239,10 +263,10 @@ class LocalCLIAdapter(StepModelAdapter):
                 lines.append("已执行历史：\n" + "\n".join(history[-6:]))
         if ui_elements:
             hints = [
-                f"- {el.control_type}:{el.name} center=({(el.box.x1 + el.box.x2) / 2:.0f},{(el.box.y1 + el.box.y2) / 2:.0f}) box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
-                for el in ui_elements[:35]
+                f"[{idx}] {el.control_type}:{el.name} center=({(el.box.x1 + el.box.x2) / 2:.0f},{(el.box.y1 + el.box.y2) / 2:.0f}) box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
+                for idx, el in enumerate(ui_elements[:40], start=1)
             ]
-            lines.append("可见控件参考(优先用center坐标)：\n" + "\n".join(hints))
+            lines.append("可见控件参考(优先用target_id编号，或用center坐标)：\n" + "\n".join(hints))
         lines.append("请严格只输出一个合法 JSON 对象，不要调用多余工具或输出额外解释。")
         prompt = "\n\n".join(lines)
 
@@ -277,12 +301,25 @@ class LocalCLIAdapter(StepModelAdapter):
                 proc.communicate(stdin_data.encode("utf-8") if stdin_data is not None else None),
                 timeout=35.0,
             )
-        except (asyncio.CancelledError, asyncio.TimeoutError):
+        except asyncio.CancelledError:
             _kill_process_tree(proc)
             try:
                 await asyncio.wait_for(proc.wait(), timeout=2.0)
             except Exception:
                 pass
+            raise
+        except asyncio.TimeoutError:
+            _kill_process_tree(proc)
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=2.0)
+            except Exception:
+                pass
+            self._consecutive_failures += 1
+            if self._consecutive_failures >= 2:
+                raise RuntimeError(
+                    f"本机 {self.cli_tool} CLI 连续 {self._consecutive_failures} 次超时，已触发熔断保护；"
+                    "请检查登录状态或手动切换其他大脑（不会自动切到收费 API）。"
+                )
             raise
         stdout_text = (stdout_b.decode("utf-8", errors="ignore") if stdout_b else "").strip()
         if self.cli_tool == "codex" and not is_resume:
@@ -300,6 +337,13 @@ class LocalCLIAdapter(StepModelAdapter):
         if not output:
             if is_resume:
                 self._session_id = ""
+            self._consecutive_failures += 1
             err = (stderr_b.decode("utf-8", errors="ignore") if stderr_b else "").strip()
+            if self._consecutive_failures >= 2:
+                raise RuntimeError(
+                    f"本机 {self.cli_tool} CLI 连续 {self._consecutive_failures} 次失败 (code={proc.returncode})，已触发熔断保护；"
+                    f"请检查登录/限流或手动切换其他大脑（不会自动切到收费 API）：{err[:180]}"
+                )
             raise RuntimeError(f"CLI ({self.cli_tool}) 无输出 (code={proc.returncode}): {err[:240]}")
+        self._consecutive_failures = 0
         return parse_action_payload(output)

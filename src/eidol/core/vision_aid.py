@@ -14,7 +14,9 @@ from dataclasses import replace
 
 from PIL import Image, ImageDraw
 
-from eidol.pal.interfaces import FrameData
+from eidol.pal.interfaces import FrameData, UIElement
+
+SOM_MAX_ELEMENTS = 40
 
 
 def annotate_frame_for_model(
@@ -22,8 +24,9 @@ def annotate_frame_for_model(
     *,
     last_click: tuple[float, float] | None = None,
     stagnant: bool = False,
+    ui_elements: list[UIElement] | None = None,
 ) -> FrameData:
-    """Return a copy of frame with subtle 0~1000 ruler grid (and optional missed-click ring)."""
+    """Return a copy of frame with 0~1000 ruler grid, Set-of-Mark IDs, and optional missed-click ring."""
     if not frame.jpeg_bytes or len(frame.jpeg_bytes) < 64:
         return frame
     try:
@@ -56,6 +59,26 @@ def annotate_frame_for_model(
         # Left edge Y ruler label
         draw.rectangle([(2, py - 7), (28, py + 6)], fill=tag_bg)
         draw.text((4, py - 6), label, fill=tag_fg)
+
+    # 1.5) Lightweight Set-of-Mark badges for top interactive UIA/OCR elements (capped to avoid clutter)
+    if ui_elements:
+        som_outline = (52, 211, 153, 145)
+        som_bg = (6, 78, 59, 205)
+        som_fg = (236, 253, 245, 250)
+        for idx, el in enumerate(ui_elements[:SOM_MAX_ELEMENTS], start=1):
+            x1 = int(round(w * max(0.0, min(1000.0, el.box.x1)) / 1000.0))
+            y1 = int(round(h * max(0.0, min(1000.0, el.box.y1)) / 1000.0))
+            x2 = int(round(w * max(0.0, min(1000.0, el.box.x2)) / 1000.0))
+            y2 = int(round(h * max(0.0, min(1000.0, el.box.y2)) / 1000.0))
+            if x2 - x1 < 4 or y2 - y1 < 4:
+                continue
+            draw.rectangle([(x1, y1), (x2, y2)], outline=som_outline, width=1)
+            tag = str(idx)
+            tw = 8 + len(tag) * 6
+            bx = max(2, min(x1, w - tw - 2))
+            by = max(2, y1 - 13) if y1 >= 15 else min(h - 14, y1)
+            draw.rectangle([(bx, by), (bx + tw, by + 12)], fill=som_bg)
+            draw.text((bx + 3, by + 1), tag, fill=som_fg)
 
     # 2) Visual error feedback when previous click had no visible screen change
     if stagnant and last_click is not None:

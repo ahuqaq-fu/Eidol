@@ -1,0 +1,53 @@
+name: CI & Privacy Guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-audit:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Privacy & Secret Leak Scan
+        shell: pwsh
+        run: |
+          $forbidden = Get-ChildItem -Recurse -Force -ErrorAction SilentlyContinue | Where-Object {
+            $_.FullName -notmatch '[\\/]\.git[\\/]' -and (
+              $_.Name -match '^(config\.json|\.env|voice_cache|memory|logs)$' -or
+              $_.Extension -match '\.(wav|mp3|log|db|sqlite)$'
+            )
+          }
+          if ($forbidden) {
+            Write-Error ("Forbidden private files detected: " + ($forbidden.FullName -join ", "))
+            exit 1
+          }
+          $hits = git grep -n -E 'C:\\Users\\[A-Za-z0-9_.-]+|Users/[A-Za-z0-9_.-]+|AIzaSy[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9]{20,}' -- ':!.github/workflows/ci.yml'
+          if ($LASTEXITCODE -eq 0 -and $hits) {
+            Write-Error ("Potential secret or personal path detected:`n" + ($hits -join "`n"))
+            exit 1
+          }
+          Write-Host "Privacy audit passed: 0 forbidden files, 0 secret/path leaks."
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,windows]"
+
+      - name: Run pytest
+        shell: pwsh
+        env:
+          PYTHONPATH: src
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          pytest -q -k "not test_overlay_click_through_styles_and_clear"

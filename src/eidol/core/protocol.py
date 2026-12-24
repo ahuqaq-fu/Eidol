@@ -42,6 +42,7 @@ class Action:
     """A single normalized desktop action emitted by any model adapter."""
 
     type: ActionType
+    target_id: int | None = None
     x: float | None = None
     y: float | None = None
     end_x: float | None = None
@@ -63,6 +64,8 @@ class Action:
             "reason": self.reason,
             "high_risk": self.high_risk,
         }
+        if self.target_id is not None:
+            payload["target_id"] = self.target_id
         if self.x is not None:
             payload["x"] = self.x
         if self.y is not None:
@@ -155,8 +158,19 @@ def _parse_action(item: Any) -> Action:
     if not isinstance(keys_raw, list) or not all(isinstance(k, str) for k in keys_raw):
         raise ProtocolError("Field 'keys' must be a list of strings")
 
+    raw_tid = item.get("target_id")
+    target_id: int | None = None
+    if raw_tid is not None and not isinstance(raw_tid, bool):
+        try:
+            tid_val = int(raw_tid)
+            if tid_val >= 1:
+                target_id = tid_val
+        except (TypeError, ValueError):
+            pass
+
     return Action(
         type=action_type,
+        target_id=target_id,
         x=_opt_norm(item.get("x"), "x"),
         y=_opt_norm(item.get("y"), "y"),
         end_x=_opt_norm(item.get("end_x"), "end_x"),
@@ -205,6 +219,9 @@ def classify_action_risk(
     action: Action,
     high_risk_hotkeys: list[str],
     high_risk_command_keywords: list[str],
+    *,
+    target_label: str = "",
+    high_risk_click_keywords: list[str] | None = None,
 ) -> list[str]:
     """Return human-readable risk reasons if an action requires confirmation."""
     reasons: list[str] = []
@@ -222,6 +239,18 @@ def classify_action_risk(
         for kw in high_risk_command_keywords:
             if kw.lower() in lowered:
                 reasons.append(f"命中高危命令关键词: {kw.strip()}")
+                break
+
+    if (
+        action.type in (ActionType.CLICK, ActionType.DOUBLE_CLICK, ActionType.RIGHT_CLICK)
+        and target_label
+        and high_risk_click_keywords
+    ):
+        lowered_label = target_label.lower()
+        for kw in high_risk_click_keywords:
+            kw_s = kw.strip()
+            if kw_s and kw_s.lower() in lowered_label:
+                reasons.append(f"命中高危语义按钮: {kw_s} ({target_label[:24]})")
                 break
 
     action.risk_reasons = reasons

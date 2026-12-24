@@ -56,10 +56,10 @@ class GeminiFlashAdapter(StepModelAdapter):
             context_lines.append("已执行历史:\n" + "\n".join(history[-8:]))
         if ui_elements:
             hints = [
-                f"- {el.control_type}:{el.name} center=({(el.box.x1 + el.box.x2) / 2:.0f},{(el.box.y1 + el.box.y2) / 2:.0f}) box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
-                for el in ui_elements[:45]
+                f"[{idx}] {el.control_type}:{el.name} center=({(el.box.x1 + el.box.x2) / 2:.0f},{(el.box.y1 + el.box.y2) / 2:.0f}) box=[{el.box.x1:.0f},{el.box.y1:.0f},{el.box.x2:.0f},{el.box.y2:.0f}]"
+                for idx, el in enumerate(ui_elements[:40], start=1)
             ]
-            context_lines.append("可见控件参考(优先用center坐标):\n" + "\n".join(hints))
+            context_lines.append("可见控件参考(优先用target_id编号，或用center坐标):\n" + "\n".join(hints))
 
         user_prompt = "\n\n".join(context_lines)
         contents: list = []

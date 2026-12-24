@@ -368,6 +368,57 @@ class SteppedEngine:
             raise ValueError(f"动作参数不完整或不支持执行: {action.to_dict()}")
         return f"[执行] {action.type.value}: {action.reason or action.text or action.keys}"
 
+    @staticmethod
+    def _get_cursor_pos() -> tuple[int, int] | None:
+        """Read current physical cursor coordinates on Windows."""
+        if sys.platform != "win32":
+            return None
+        try:
+            import ctypes
+
+            class _POINT(ctypes.Structure):
+                _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+            pt = _POINT()
+            if ctypes.windll.user32.GetCursorPos(ctypes.byref(pt)):
+                return int(pt.x), int(pt.y)
+        except Exception:
+            pass
+        return None
+
+    @staticmethod
+    def _resolve_target_and_label(
+        action: Action,
+        ui_elements: list[UIElement],
+    ) -> str:
+        """Resolve Set-of-Mark target_id to exact center coords and return nearby element label."""
+        if not ui_elements:
+            return ""
+        if action.target_id is not None and 1 <= action.target_id <= len(ui_elements):
+            el = ui_elements[action.target_id - 1]
+            if action.x is None or action.y is None:
+                action.x = round((el.box.x1 + el.box.x2) / 2.0, 1)
+                action.y = round((el.box.y1 + el.box.y2) / 2.0, 1)
+            if action.box is None:
+                action.box = el.box
+            return el.name.strip()
+
+        if action.x is not None and action.y is not None:
+            ax, ay = float(action.x), float(action.y)
+            best_name = ""
+            best_dist = 35.0
+            for el in ui_elements:
+                if el.box.x1 <= ax <= el.box.x2 and el.box.y1 <= ay <= el.box.y2:
+                    return el.name.strip()
+                cx = (el.box.x1 + el.box.x2) / 2.0
+                cy = (el.box.y1 + el.box.y2) / 2.0
+                dist = ((ax - cx) ** 2 + (ay - cy) ** 2) ** 0.5
+                if dist < best_dist:
+                    best_dist = dist
+                    best_name = el.name.strip()
+            return best_name
+        return ""
+
     async def run(self, instruction: str, *, audio_wav: bytes | None = None) -> RunResult:
         self._stop_reason = None
         self._stop_event.clear()
@@ -379,6 +430,7 @@ class SteppedEngine:
         consecutive_errors = 0
         stagnant_steps = 0
         last_click: tuple[float, float] | None = None
+        last_ai_cursor_pos: tuple[int, int] | None = None
 
         if instruction and mode == RunMode.AUTO:
             past_hints = self.memory.format_prompt_hints(instruction, top_k=2)
@@ -491,6 +543,7 @@ class SteppedEngine:
                     frame,
                     last_click=last_click,
                     stagnant=(stagnant_steps >= 1),
+                    ui_elements=ui_elements,
                 )
 
                 self._emit_status(f"第 {tracker.snapshot.steps + 1} 步：大脑思考中...", tracker)
@@ -577,10 +630,18 @@ class SteppedEngine:
                         self._emit_status(f"待人工确认：{msg}", tracker)
                         return RunResult("ask_user", msg, tracker.snapshot)
 
+                    target_label = self._resolve_target_and_label(action, ui_elements)
+
                     risk_reasons = classify_action_risk(
                         action,
                         self.cfg.safety.high_risk_hotkeys,
                         self.cfg.safety.high_risk_command_keywords,
+                        target_label=target_label if self.cfg.safety.enable_semantic_click_guard else "",
+                        high_risk_click_keywords=(
+                            self.cfg.safety.high_risk_click_keywords
+                            if self.cfg.safety.enable_semantic_click_guard
+                            else None
+                        ),
                     )
                     if risk_reasons and mode == RunMode.AUTO:
                         allowed = False
@@ -604,6 +665,29 @@ class SteppedEngine:
                             continue
                         opened_targets.add(target_key)
 
+                    # Mouse yield guard: if human moved cursor significantly (>threshold), pause briefly
+                    is_pointer_action = action.type in (
+                        ActionType.CLICK,
+                        ActionType.DOUBLE_CLICK,
+                        ActionType.RIGHT_CLICK,
+                        ActionType.MOVE,
+                        ActionType.DRAG,
+                        ActionType.SCROLL,
+                    )
+                    if mode == RunMode.AUTO and is_pointer_action and last_ai_cursor_pos is not None:
+                        cur_pos = self._get_cursor_pos()
+                        thr = max(15, int(getattr(self.cfg.safety, "mouse_yield_threshold_px", 40)))
+                        if cur_pos is not None:
+                            dist_px = ((cur_pos[0] - last_ai_cursor_pos[0]) ** 2 + (cur_pos[1] - last_ai_cursor_pos[1]) ** 2) ** 0.5
+                            if dist_px >= thr:
+                                self._emit_status("检测到你正在移动鼠标，礼让暂停 2.5 秒...", tracker)
+                                self.logger.log_event("mouse_yield", dist_px=round(dist_px, 1))
+                                with contextlib.suppress(asyncio.TimeoutError):
+                                    await asyncio.wait_for(self._stop_event.wait(), timeout=2.5)
+                                if self._stop_event.is_set():
+                                    msg = f"已急停 ({self._stop_reason})"
+                                    return RunResult("stopped", msg, tracker.snapshot)
+
                     try:
                         summary = self._execute_single_action(action, mode)
                     except Exception as exc:
@@ -614,6 +698,9 @@ class SteppedEngine:
                             self._emit_status(msg, tracker)
                             return RunResult("error", msg, tracker.snapshot)
                         continue
+
+                    if mode == RunMode.AUTO and is_pointer_action:
+                        last_ai_cursor_pos = self._get_cursor_pos()
 
                     if action.type in (ActionType.CLICK, ActionType.DOUBLE_CLICK, ActionType.RIGHT_CLICK) and action.x is not None and action.y is not None:
                         last_click = (float(action.x), float(action.y))

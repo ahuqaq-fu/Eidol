@@ -102,6 +102,75 @@ class TestSkydiveParityUpgrades(unittest.TestCase):
         )
         self.assertTrue(block_resp["result"]["isError"])
 
+    def test_set_of_mark_target_id_and_semantic_click_guard(self) -> None:
+        from eidol.core.coords import NormBox
+        from eidol.core.engine import SteppedEngine
+        from eidol.core.protocol import Action, ActionType, classify_action_risk, parse_action_payload
+        from eidol.core.vision_aid import annotate_frame_for_model
+        from eidol.pal.interfaces import UIElement
+
+        elements = [
+            UIElement(name="搜索框", control_type="Edit", box=NormBox(100, 100, 300, 140)),
+            UIElement(name="立即付款", control_type="Button", box=NormBox(400, 500, 520, 560)),
+        ]
+        # 1) Set-of-Mark annotation draws badges without crashing
+        from PIL import Image
+        import io
+        from eidol.core.coords import VirtualBounds
+        from eidol.pal.interfaces import FrameData
+
+        buf = io.BytesIO()
+        Image.new("RGB", (320, 200), (20, 30, 40)).save(buf, format="JPEG")
+        dummy_frame = FrameData(
+            jpeg_bytes=buf.getvalue(),
+            width=320,
+            height=200,
+            bounds=VirtualBounds(0, 0, 1920, 1080),
+            timestamp=0.0,
+            diff_ratio=1.0,
+        )
+        out = annotate_frame_for_model(dummy_frame, ui_elements=elements)
+        self.assertGreater(len(out.jpeg_bytes), 100)
+
+        # 2) target_id parses and resolves to exact center coordinates
+        plan = parse_action_payload('{"thought":"点搜索框","actions":[{"type":"click","target_id":1}]}')
+        act = plan.actions[0]
+        self.assertEqual(act.target_id, 1)
+        label = SteppedEngine._resolve_target_and_label(act, elements)
+        self.assertEqual(label, "搜索框")
+        self.assertEqual(act.x, 200.0)
+        self.assertEqual(act.y, 120.0)
+        self.assertEqual(
+            classify_action_risk(act, [], [], target_label=label, high_risk_click_keywords=["立即付款", "永久删除"]),
+            [],
+        )
+
+        # 3) Semantic high-risk click guard blocks dangerous button labels
+        pay_act = Action(type=ActionType.CLICK, target_id=2)
+        pay_label = SteppedEngine._resolve_target_and_label(pay_act, elements)
+        reasons = classify_action_risk(
+            pay_act,
+            [],
+            [],
+            target_label=pay_label,
+            high_risk_click_keywords=["立即付款", "永久删除"],
+        )
+        self.assertTrue(reasons)
+        self.assertTrue(pay_act.high_risk)
+
+    def test_cli_dynamic_flag_probe_skips_unsupported_flags(self) -> None:
+        from eidol.adapters.cli_adapter import _append_if_supported
+
+        cmd = ["codex", "exec"]
+        fake_help = "--skip-git-repo-check  --json  --effort"
+        _append_if_supported(cmd, fake_help, "--skip-git-repo-check")
+        _append_if_supported(cmd, fake_help, "--removed-upstream-flag")
+        _append_if_supported(cmd, fake_help, "--effort", "low")
+        self.assertIn("--skip-git-repo-check", cmd)
+        self.assertIn("--effort", cmd)
+        self.assertIn("low", cmd)
+        self.assertNotIn("--removed-upstream-flag", cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

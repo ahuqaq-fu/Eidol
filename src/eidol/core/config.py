@@ -88,6 +88,24 @@ class SafetyConfig:
     privacy_app_blacklist: list[str] = field(
         default_factory=lambda: ["keepass", "1password", "bitwarden", "lastpass"]
     )
+    high_risk_click_keywords: list[str] = field(
+        default_factory=lambda: [
+            "立即付款",
+            "确认付款",
+            "确认支付",
+            "去支付",
+            "确认转账",
+            "提交订单",
+            "永久删除",
+            "彻底删除",
+            "清空回收站",
+            "格式化",
+            "卸载",
+            "注销账号",
+        ]
+    )
+    enable_semantic_click_guard: bool = True
+    mouse_yield_threshold_px: int = 40
     double_esc_window_ms: int = 500
     stop_on_human_mouse_button_or_wheel: bool = False
 
