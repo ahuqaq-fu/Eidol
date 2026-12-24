@@ -9,6 +9,19 @@ from skydive.adapters.openai_compat import OpenAICompatAdapter
 from skydive.core.config import AppConfig, get_secret
 
 
+_OPENAI_COMPAT_PROVIDERS = {
+    "openai_compat",
+    "openai_api",
+    "qwen_dashscope",
+    "doubao_ark",
+    "deepseek",
+    "zhipu_glm",
+    "kimi_moonshot",
+    "openrouter",
+    "ollama",
+}
+
+
 def create_step_adapter(cfg: AppConfig, provider_name: str | None = None) -> StepModelAdapter:
     """Instantiate the selected brain adapter using encrypted secrets or local CLI."""
     name = provider_name or cfg.active_provider
@@ -25,7 +38,7 @@ def create_step_adapter(cfg: AppConfig, provider_name: str | None = None) -> Ste
             api_version=pcfg.api_version or "v1beta",
             provider_name=name,
         )
-    if name in ("openai_compat", "ollama"):
+    if name in _OPENAI_COMPAT_PROVIDERS:
         return OpenAICompatAdapter(
             provider_name=name,
             model=pcfg.model,

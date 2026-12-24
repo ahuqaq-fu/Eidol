@@ -585,6 +585,7 @@ class FloatingControlBar(QWidget):
         self._press_global: QPoint | None = None
         self._last_drag_pos: QPoint | None = None
         self._dragged = False
+        self._classic_mode = False
         self._step_history: list[str] = []
 
         self.setWindowFlags(
@@ -808,7 +809,19 @@ class FloatingControlBar(QWidget):
         self._fit_size()
 
     def set_mascot_style(self, style: str) -> None:
+        if style == "classic_bar":
+            self._classic_mode = True
+            self._toolbar_retract_timer.stop()
+            self.orb.hide()
+            self.drawer.show()
+            self._drawer_opacity.setOpacity(1.0)
+            self._fit_size()
+            return
+        self._classic_mode = False
+        self.orb.show()
         self.orb.set_style(style)
+        self._hide_drawer()
+        self._fit_size()
 
     def _fit_size(self) -> None:
         self.drawer.adjustSize()
@@ -829,6 +842,14 @@ class FloatingControlBar(QWidget):
             self._toolbar_retract_timer.start(auto_retract_ms)
 
     def _hide_drawer(self) -> None:
+        if self._classic_mode:
+            # In classic bar mode, the compact bar stays visible on top of screen
+            self.quick_input.hide()
+            self.input_toggle_btn.blockSignals(True)
+            self.input_toggle_btn.setChecked(False)
+            self.input_toggle_btn.blockSignals(False)
+            self._fit_size()
+            return
         self._toolbar_retract_timer.stop()
         self.quick_input.hide()
         self.input_toggle_btn.blockSignals(True)
@@ -838,6 +859,8 @@ class FloatingControlBar(QWidget):
         self._fit_size()
 
     def _retract_toolbar_if_idle(self) -> None:
+        if self._classic_mode:
+            return
         # Keep open only while user is actively typing or hovering over buttons
         if self.quick_input.isVisible() and self.quick_input.hasFocus():
             self._toolbar_retract_timer.start(2500)

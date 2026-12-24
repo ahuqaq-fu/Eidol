@@ -290,46 +290,76 @@ class _UiSignals(QObject):
     voice_stop_requested = pyqtSignal(str)
 
 
+_SECRET_FIELDS: list[tuple[str, str, str]] = [
+    ("GEMINI_API_KEY", "Google Gemini", "Google AI Studio API Key"),
+    ("DASHSCOPE_API_KEY", "通义千问 (阿里云百炼)", "阿里云百炼 DashScope API Key"),
+    ("ARK_API_KEY", "豆包 (火山方舟)", "火山方舟 Ark API Key"),
+    ("DEEPSEEK_API_KEY", "DeepSeek", "DeepSeek API Key"),
+    ("ZHIPU_API_KEY", "智谱 GLM", "智谱开放平台 API Key"),
+    ("MOONSHOT_API_KEY", "Kimi (月之暗面)", "Moonshot API Key"),
+    ("OPENAI_API_KEY", "OpenAI (GPT)", "OpenAI 官方 API Key"),
+    ("OPENROUTER_API_KEY", "OpenRouter / 聚合中转", "OpenRouter 或中转站 API Key"),
+    ("OPENAI_COMPAT_API_KEY", "自定义 OpenAI 兼容", "其他兼容 OpenAI 协议的 API Key"),
+]
+
+
 class SecretDialog(QDialog):
     """Stores API keys encrypted in OS keyring (never plaintext in config.json)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("加密密钥设置 (系统凭据库)")
+        self.setWindowTitle("API 密钥配置")
         self.setStyleSheet(_DARK_QSS)
-        self.resize(440, 180)
-        layout = QFormLayout(self)
+        self.resize(500, 420)
+        if sys.platform == "win32":
+            try:
+                hwnd = int(self.winId())
+                val = ctypes.c_int(1)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(val), ctypes.sizeof(val))
+                cap_col = ctypes.c_int(0x00120B08)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 35, ctypes.byref(cap_col), ctypes.sizeof(cap_col))
+            except Exception:
+                pass
 
-        self.gemini_edit = QLineEdit()
-        self.gemini_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.gemini_edit.setPlaceholderText(
-            "已配置 (留空保持不变)" if get_secret("GEMINI_API_KEY") else "输入 Gemini API Key"
-        )
+        vbox = QVBoxLayout(self)
+        vbox.setContentsMargins(18, 16, 18, 16)
+        vbox.setSpacing(10)
 
-        self.openai_edit = QLineEdit()
-        self.openai_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.openai_edit.setPlaceholderText(
-            "已配置 (留空保持不变)" if get_secret("OPENAI_COMPAT_API_KEY") else "输入 OpenAI 兼容 API Key"
-        )
+        tip = QLabel("所有密钥仅加密保存在本机系统凭据库，绝不写入配置文件或上传网络。")
+        tip.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        vbox.addWidget(tip)
 
-        layout.addRow("GEMINI_API_KEY:", self.gemini_edit)
-        layout.addRow("OPENAI_COMPAT_API_KEY:", self.openai_edit)
+        form = QFormLayout()
+        form.setHorizontalSpacing(12)
+        form.setVerticalSpacing(8)
+        self._edits: dict[str, QLineEdit] = {}
+        for secret_name, label, placeholder in _SECRET_FIELDS:
+            edit = QLineEdit()
+            edit.setEchoMode(QLineEdit.EchoMode.Password)
+            edit.setPlaceholderText(
+                "已配置（留空保持不变）" if get_secret(secret_name) else f"输入 {placeholder}"
+            )
+            self._edits[secret_name] = edit
+            form.addRow(label, edit)
+        vbox.addLayout(form)
 
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        buttons.accepted.connect(self._save_and_accept)
-        buttons.rejected.connect(self.reject)
-        layout.addRow(buttons)
+        btn_row = QHBoxLayout()
+        btn_row.addStretch(1)
+        cancel_btn = QPushButton("取消")
+        cancel_btn.clicked.connect(self.reject)
+        save_btn = QPushButton("保存")
+        save_btn.setObjectName("primaryBtn")
+        save_btn.clicked.connect(self._save_and_accept)
+        btn_row.addWidget(cancel_btn)
+        btn_row.addWidget(save_btn)
+        vbox.addLayout(btn_row)
 
     def _save_and_accept(self) -> None:
-        gkey = self.gemini_edit.text().strip()
-        okey = self.openai_edit.text().strip()
         try:
-            if gkey:
-                set_secret("GEMINI_API_KEY", gkey)
-            if okey:
-                set_secret("OPENAI_COMPAT_API_KEY", okey)
+            for secret_name, edit in self._edits.items():
+                val = edit.text().strip()
+                if val:
+                    set_secret(secret_name, val)
         except Exception as exc:
             QMessageBox.critical(self, "保存失败", f"写入系统凭据库失败：{exc}")
             return
@@ -473,8 +503,11 @@ class MinimalConsoleWindow(QMainWindow):
 
     def show_with_floating_bar(self) -> None:
         self.show()
-        self._position_floating_bar()
-        self.floating_bar.show()
+        if self.cfg.mascot_style != "hidden":
+            self.floating_bar.set_mascot_style(self.cfg.mascot_style)
+            self._position_floating_bar()
+            self.floating_bar.show()
+        self._sync_floating_menu_checks()
 
     def _build_ui(self) -> None:
         root = QWidget(self)
@@ -521,12 +554,32 @@ class MinimalConsoleWindow(QMainWindow):
         self.tts_toggle_btn.toggled.connect(self._on_tts_toggled)
         sec_row.addWidget(self.tts_toggle_btn)
 
-        bar_btn = QPushButton("悬浮球")
-        bar_btn.setIcon(icon_orb("#c084fc"))
-        bar_btn.setIconSize(QSize(15, 15))
-        bar_btn.setToolTip("显示或隐藏屏幕顶部的悬浮形象（右键悬浮球可秒切极光光核 / 极光飞翼）")
-        bar_btn.clicked.connect(self._toggle_floating_bar)
-        sec_row.addWidget(bar_btn)
+        self.bar_settings_btn = QPushButton("悬浮球设置")
+        self.bar_settings_btn.setIcon(icon_orb("#c084fc"))
+        self.bar_settings_btn.setIconSize(QSize(15, 15))
+        self.bar_settings_btn.setToolTip("切换极光光核、极光飞翼、关闭悬浮球改用经典悬浮条，或隐藏悬浮窗")
+        self._bar_menu = QMenu(self)
+        self._bar_menu.setStyleSheet(
+            "QMenu { background-color: #101626; color: #f1f5f9; border: 1px solid rgba(56,189,248,80); border-radius: 8px; padding: 4px; }"
+            "QMenu::item { padding: 6px 16px; border-radius: 6px; }"
+            "QMenu::item:selected { background-color: rgba(56,189,248,65); }"
+        )
+        self._act_style_core = QAction("极光光核（悬浮球）", self, checkable=True)
+        self._act_style_wing = QAction("极光飞翼（悬浮球）", self, checkable=True)
+        self._act_style_classic = QAction("关闭悬浮球（使用经典悬浮条）", self, checkable=True)
+        self._act_style_hide = QAction("隐藏悬浮窗", self, checkable=True)
+        self._act_style_core.triggered.connect(lambda: self._apply_floating_mode("aurora_core"))
+        self._act_style_wing.triggered.connect(lambda: self._apply_floating_mode("winged_pet"))
+        self._act_style_classic.triggered.connect(lambda: self._apply_floating_mode("classic_bar"))
+        self._act_style_hide.triggered.connect(lambda: self._apply_floating_mode("hidden"))
+        self._bar_menu.addAction(self._act_style_core)
+        self._bar_menu.addAction(self._act_style_wing)
+        self._bar_menu.addSeparator()
+        self._bar_menu.addAction(self._act_style_classic)
+        self._bar_menu.addAction(self._act_style_hide)
+        self.bar_settings_btn.setMenu(self._bar_menu)
+        self._sync_floating_menu_checks()
+        sec_row.addWidget(self.bar_settings_btn)
         cfg_vbox.addLayout(sec_row)
 
         grid = QGridLayout()
@@ -680,17 +733,6 @@ class MinimalConsoleWindow(QMainWindow):
         self.idle_spin.setValue(self.cfg.limits.idle_disconnect_seconds)
         row2.addWidget(self.idle_spin)
 
-        row2.addWidget(QLabel("悬浮形象"))
-        self.mascot_combo = QComboBox()
-        self.mascot_combo.setMinimumWidth(130)
-        self.mascot_combo.addItem("极光光核", "aurora_core")
-        self.mascot_combo.addItem("极光飞翼", "winged_pet")
-        midx = self.mascot_combo.findData(self.cfg.mascot_style)
-        if midx >= 0:
-            self.mascot_combo.setCurrentIndex(midx)
-        self.mascot_combo.currentIndexChanged.connect(self._on_mascot_combo_changed)
-        row2.addWidget(self.mascot_combo)
-
         row2.addStretch(1)
         save_btn = QPushButton("保存配置")
         save_btn.clicked.connect(self._persist_ui_config)
@@ -776,19 +818,28 @@ class MinimalConsoleWindow(QMainWindow):
         if not checked:
             self._speaker.stop()
 
-    def _on_mascot_combo_changed(self, _index: int) -> None:
-        style = str(self.mascot_combo.currentData() or "aurora_core")
-        self.cfg.mascot_style = style
-        self.floating_bar.set_mascot_style(style)
+    def _sync_floating_menu_checks(self) -> None:
+        style = self.cfg.mascot_style
+        is_hidden = style == "hidden" or (hasattr(self, "floating_bar") and not self.floating_bar.isVisible() and style == "hidden")
+        self._act_style_core.setChecked(style == "aurora_core" and not is_hidden)
+        self._act_style_wing.setChecked(style == "winged_pet" and not is_hidden)
+        self._act_style_classic.setChecked(style == "classic_bar" and not is_hidden)
+        self._act_style_hide.setChecked(is_hidden)
+
+    def _apply_floating_mode(self, mode: str) -> None:
+        self.cfg.mascot_style = mode
+        if mode == "hidden":
+            self.floating_bar.hide()
+        else:
+            self.floating_bar.set_mascot_style(mode)
+            self._position_floating_bar()
+            self.floating_bar.show()
+        self._sync_floating_menu_checks()
         save_config(self.cfg, self.config_path)
 
     def _on_mascot_style_from_orb(self, style: str) -> None:
         self.cfg.mascot_style = style
-        idx = self.mascot_combo.findData(style)
-        if idx >= 0:
-            self.mascot_combo.blockSignals(True)
-            self.mascot_combo.setCurrentIndex(idx)
-            self.mascot_combo.blockSignals(False)
+        self._sync_floating_menu_checks()
         save_config(self.cfg, self.config_path)
 
     def _on_gain_changed(self, val: float) -> None:
@@ -860,6 +911,7 @@ class MinimalConsoleWindow(QMainWindow):
         dlg = SecretDialog(self)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self._append_log("[配置] 已更新加密 API Key（存储于系统凭据库）。")
+            self._refresh_detected_providers(initial=False)
 
     def _persist_ui_config(self) -> None:
         provider = self._current_provider()

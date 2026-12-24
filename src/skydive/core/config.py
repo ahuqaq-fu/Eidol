@@ -115,6 +115,68 @@ class AppConfig:
         return asdict(self)
 
 
+_BUILTIN_PROVIDER_DEFAULTS: dict[str, ProviderConfig] = {
+    "gemini_flash": ProviderConfig(
+        model="gemini-3-flash-preview",
+        api_version="v1beta",
+        secret_name="GEMINI_API_KEY",
+    ),
+    "gemini_lite": ProviderConfig(
+        model="gemini-3.1-flash-lite-preview",
+        api_version="v1beta",
+        secret_name="GEMINI_API_KEY",
+    ),
+    "cli_codex": ProviderConfig(model=""),
+    "cli_gemini": ProviderConfig(model=""),
+    "cli_claude": ProviderConfig(model=""),
+    "cli_agy": ProviderConfig(model=""),
+    "qwen_dashscope": ProviderConfig(
+        model="qwen-vl-max",
+        secret_name="DASHSCOPE_API_KEY",
+        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+    ),
+    "doubao_ark": ProviderConfig(
+        model="doubao-1-5-vision-pro-32k-250115",
+        secret_name="ARK_API_KEY",
+        base_url="https://ark.cn-beijing.volces.com/api/v3",
+    ),
+    "deepseek": ProviderConfig(
+        model="deepseek-chat",
+        secret_name="DEEPSEEK_API_KEY",
+        base_url="https://api.deepseek.com/v1",
+    ),
+    "zhipu_glm": ProviderConfig(
+        model="glm-4v-plus",
+        secret_name="ZHIPU_API_KEY",
+        base_url="https://open.bigmodel.cn/api/paas/v4",
+    ),
+    "kimi_moonshot": ProviderConfig(
+        model="moonshot-v1-8k-vision-preview",
+        secret_name="MOONSHOT_API_KEY",
+        base_url="https://api.moonshot.cn/v1",
+    ),
+    "openai_api": ProviderConfig(
+        model="gpt-4.1",
+        secret_name="OPENAI_API_KEY",
+        base_url="https://api.openai.com/v1",
+    ),
+    "openrouter": ProviderConfig(
+        model="openai/gpt-4o",
+        secret_name="OPENROUTER_API_KEY",
+        base_url="https://openrouter.ai/api/v1",
+    ),
+    "openai_compat": ProviderConfig(
+        model="qwen-vl-max",
+        secret_name="OPENAI_COMPAT_API_KEY",
+        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+    ),
+    "ollama": ProviderConfig(
+        model="qwen2.5vl:7b",
+        base_url="http://127.0.0.1:11434/v1",
+    ),
+}
+
+
 def load_config(path: Path | None = None) -> AppConfig:
     """Load and validate non-sensitive configuration from JSON (auto-creates default if missing)."""
     cfg_path = Path(path) if path is not None else DEFAULT_CONFIG_PATH
@@ -122,29 +184,13 @@ def load_config(path: Path | None = None) -> AppConfig:
         default_cfg = AppConfig(
             active_provider="gemini_flash",
             providers={
-                "gemini_flash": ProviderConfig(
-                    model="gemini-3-flash-preview",
-                    api_version="v1beta",
-                    secret_name="GEMINI_API_KEY",
-                ),
-                "gemini_lite": ProviderConfig(
-                    model="gemini-3.1-flash-lite-preview",
-                    api_version="v1beta",
-                    secret_name="GEMINI_API_KEY",
-                ),
-                "cli_agy": ProviderConfig(model=""),
-                "cli_gemini": ProviderConfig(model=""),
-                "cli_codex": ProviderConfig(model=""),
-                "cli_claude": ProviderConfig(model=""),
-                "openai_compat": ProviderConfig(
-                    model="qwen-vl-max",
-                    secret_name="OPENAI_COMPAT_API_KEY",
-                    base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
-                ),
-                "ollama": ProviderConfig(
-                    model="qwen2.5vl:7b",
-                    base_url="http://127.0.0.1:11434/v1",
-                ),
+                k: ProviderConfig(
+                    model=v.model,
+                    api_version=v.api_version,
+                    secret_name=v.secret_name,
+                    base_url=v.base_url,
+                )
+                for k, v in _BUILTIN_PROVIDER_DEFAULTS.items()
             },
         )
         save_config(default_cfg, cfg_path)
@@ -170,8 +216,16 @@ def load_config(path: Path | None = None) -> AppConfig:
                 secret_name=str(pdata.get("secret_name", "")),
                 base_url=str(pdata.get("base_url", "")),
             )
-    for cli_key in ("cli_codex", "cli_gemini", "cli_claude", "cli_agy"):
-        providers.setdefault(cli_key, ProviderConfig(model=""))
+    for key, default_pcfg in _BUILTIN_PROVIDER_DEFAULTS.items():
+        providers.setdefault(
+            key,
+            ProviderConfig(
+                model=default_pcfg.model,
+                api_version=default_pcfg.api_version,
+                secret_name=default_pcfg.secret_name,
+                base_url=default_pcfg.base_url,
+            ),
+        )
 
     return AppConfig(
         mode=str(raw.get("mode", "auto")),

@@ -287,23 +287,34 @@ def detect_available_providers(cfg: AppConfig) -> list[ProviderStatus]:
         )
     )
 
-    # 6) OpenAI-compatible API (DashScope / Doubao / DeepSeek / OpenAI / Proxy)
-    has_oai_key = bool(get_secret("OPENAI_COMPAT_API_KEY"))
-    oai_cfg = cfg.providers.get("openai_compat")
-    results.append(
-        ProviderStatus(
-            key="openai_compat",
-            title="通义千问 / 豆包 / OpenAI API",
-            available=has_oai_key,
-            badge="厂家 API · 已配置" if has_oai_key else "未填 Key",
-            quota_note=(
-                "走你填写的第三方 OpenAI 兼容接口（按厂家 API Token 计费，已打通多轮记忆）。"
-                if has_oai_key
-                else "在“密钥保险箱”填入 OPENAI_COMPAT_API_KEY 并填好 Base URL 与模型名即可接入任意视觉模型。"
-            ),
-            detected_model=oai_cfg.model if oai_cfg else "qwen-vl-max",
+    # 6) Mainstream cloud API providers (Qwen / Doubao / DeepSeek / Zhipu GLM / Kimi / OpenAI / OpenRouter / Custom)
+    cloud_specs = [
+        ("qwen_dashscope", "通义千问 (阿里云百炼)", "DASHSCOPE_API_KEY", "qwen-vl-max", "走阿里云百炼 API 余额（推荐 qwen-vl-max 视觉模型，已打通多轮记忆）。"),
+        ("doubao_ark", "豆包 (火山方舟)", "ARK_API_KEY", "doubao-1-5-vision-pro-32k-250115", "走火山方舟 API 余额（可填视觉模型名或推理接入点 ep-xxx，已打通多轮记忆）。"),
+        ("deepseek", "DeepSeek", "DEEPSEEK_API_KEY", "deepseek-chat", "走 DeepSeek API 余额（纯文本端点自动结合 UIA + Windows 原生 OCR 坐标精准操控）。"),
+        ("zhipu_glm", "智谱 GLM", "ZHIPU_API_KEY", "glm-4v-plus", "走智谱开放平台 API 余额（推荐 glm-4v-plus 视觉模型，已打通多轮记忆）。"),
+        ("kimi_moonshot", "Kimi (月之暗面)", "MOONSHOT_API_KEY", "moonshot-v1-8k-vision-preview", "走月之暗面 API 余额（支持视觉看屏与多轮记忆）。"),
+        ("openai_api", "OpenAI GPT (官方 API)", "OPENAI_API_KEY", "gpt-4.1", "走 OpenAI 官方 API 按量计费（推荐 gpt-4.1 / gpt-4o，已打通多轮记忆）。"),
+        ("openrouter", "OpenRouter / 硅基流动等中转", "OPENROUTER_API_KEY", "openai/gpt-4o", "走 OpenRouter 或第三方聚合 API，可自定义 Base URL 与任意视觉模型。"),
+        ("openai_compat", "自定义 OpenAI 兼容接口", "OPENAI_COMPAT_API_KEY", "qwen-vl-max", "自定义任意兼容 OpenAI 协议的接口地址与模型名。"),
+    ]
+    for pkey, title, secret_name, default_model, note_ready in cloud_specs:
+        has_key = bool(get_secret(secret_name))
+        pcfg = cfg.providers.get(pkey)
+        results.append(
+            ProviderStatus(
+                key=pkey,
+                title=title,
+                available=has_key,
+                badge="API · 已配置" if has_key else "未填 Key",
+                quota_note=(
+                    note_ready
+                    if has_key
+                    else f"点右上角“密钥”填入 {title} 的 API Key 即可使用（官方地址已预设，无需手动查文档）。"
+                ),
+                detected_model=pcfg.model if (pcfg and pcfg.model) else default_model,
+            )
         )
-    )
 
     # 7) Local Ollama (Offline Free)
     ol_cfg = cfg.providers.get("ollama")

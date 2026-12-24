@@ -88,13 +88,33 @@ class OpenAICompatAdapter(StepModelAdapter):
                 response_format={"type": "json_object"},
                 messages=messages,
             )
-        except Exception:
-            resp = await self._client.chat.completions.create(
-                model=self.model_name,
-                temperature=0.1,
-                max_tokens=512,
-                messages=messages,
-            )
+        except Exception as first_exc:
+            try:
+                resp = await self._client.chat.completions.create(
+                    model=self.model_name,
+                    temperature=0.1,
+                    max_tokens=512,
+                    messages=messages,
+                )
+            except Exception as second_exc:
+                # Graceful fallback for text-only endpoints (e.g. DeepSeek text chat):
+                # drive desktop purely via UIA + Windows native OCR element coordinates.
+                err_low = f"{first_exc} {second_exc}".lower()
+                if any(k in err_low for k in ("image", "vision", "multimodal", "400", "content")):
+                    text_messages = list(messages[:-1]) + [
+                        {
+                            "role": "user",
+                            "content": user_prompt + "\n\n（当前模型为纯文本端点，请直接依据上方 UIA 控件与 OCR 文字坐标精准操作）",
+                        }
+                    ]
+                    resp = await self._client.chat.completions.create(
+                        model=self.model_name,
+                        temperature=0.1,
+                        max_tokens=512,
+                        messages=text_messages,
+                    )
+                else:
+                    raise
 
         content = resp.choices[0].message.content or ""
         plan = parse_action_payload(content)
