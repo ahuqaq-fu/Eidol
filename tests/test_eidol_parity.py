@@ -171,6 +171,34 @@ class TestSkydiveParityUpgrades(unittest.TestCase):
         self.assertIn("low", cmd)
         self.assertNotIn("--removed-upstream-flag", cmd)
 
+    def test_docgen_multi_format_native_files(self) -> None:
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from eidol.core.docgen import create_native_file
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            docx = create_native_file(str(base / "demo.docx"), "# 标题\n正文段落一\n正文段落二")
+            xlsx = create_native_file(str(base / "table.xlsx"), "| 姓名 | 分数 |\n| --- | --- |\n| 小明 | 98 |")
+            pptx = create_native_file(str(base / "deck.pptx"), "# 封面\n副标题\n---\n# 第二页\n- 要点一\n- 要点二")
+            csvf = create_native_file(str(base / "data.csv"), "姓名,分数\n小明,98\n")
+            htmlf = create_native_file(str(base / "page.html"), "<h1>你好</h1>")
+            jsonf = create_native_file(str(base / "cfg.json"), '{"name":"Eidol","ok":true}')
+
+            with zipfile.ZipFile(docx) as zf:
+                self.assertIn("word/document.xml", zf.namelist())
+                self.assertIn("正文段落一", zf.read("word/document.xml").decode("utf-8"))
+            with zipfile.ZipFile(xlsx) as zf:
+                self.assertIn("xl/worksheets/sheet1.xml", zf.namelist())
+                self.assertIn("小明", zf.read("xl/worksheets/sheet1.xml").decode("utf-8"))
+            with zipfile.ZipFile(pptx) as zf:
+                self.assertIn("ppt/slides/slide1.xml", zf.namelist())
+                self.assertIn("ppt/slides/slide2.xml", zf.namelist())
+            self.assertTrue(csvf.read_bytes().startswith(b"\xef\xbb\xbf"))
+            self.assertIn('charset="utf-8"', htmlf.read_text(encoding="utf-8"))
+            self.assertIn('"name": "Eidol"', jsonf.read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
