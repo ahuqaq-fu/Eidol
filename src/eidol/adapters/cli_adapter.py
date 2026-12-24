@@ -246,16 +246,18 @@ class LocalCLIAdapter(StepModelAdapter):
             session_arg = f"new:{pending_uuid}"
 
         if is_resume:
+            shot_ref = "@screen.jpg" if self.cli_tool == "gemini" else str(shot_path)
             lines = [
                 f"继续完成任务：{instruction}",
-                f"最新桌面截图文件：{shot_path}（已含 0~1000 标尺网格）。",
+                f"最新桌面截图：{shot_ref}（已含 0~1000 标尺网格与 Set-of-Mark 编号，请务必先看图再决定动作）。",
             ]
             if history:
                 lines.append("最近执行与反馈：\n" + "\n".join(history[-4:]))
         else:
+            shot_ref = "@screen.jpg" if self.cli_tool == "gemini" else str(shot_path)
             lines = [
                 SYSTEM_PROMPT,
-                f"当前桌面截图文件：{shot_path}",
+                f"当前桌面截图：{shot_ref}",
                 f"用户指令：{instruction}",
                 f"运行模式：{'教学指引(画框为主)' if mode == 'guide' else '自动操控(直接执行)'}",
             ]

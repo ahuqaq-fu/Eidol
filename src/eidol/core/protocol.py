@@ -196,7 +196,7 @@ def parse_action_payload(raw_text: str) -> ActionPlan:
     """Parse raw model JSON text into a validated ActionPlan."""
     cleaned = _strip_json_fences(raw_text)
     try:
-        data = json.loads(cleaned)
+        data = json.loads(cleaned, strict=False)
     except json.JSONDecodeError as exc:
         raise ProtocolError(f"Invalid JSON payload: {exc}") from exc
 

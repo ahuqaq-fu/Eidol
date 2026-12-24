@@ -175,6 +175,38 @@ class RunResult:
     budget: BudgetSnapshot
 
 
+_APP_TOKEN_ALIASES: dict[str, list[str]] = {
+    "bilibili": ["bilibili", "哔哩哔哩", "b站"],
+    "哔哩哔哩": ["bilibili", "哔哩哔哩", "b站"],
+    "wechat": ["wechat", "微信"],
+    "微信": ["wechat", "微信"],
+    "notepad": ["notepad", "记事本"],
+    "记事本": ["notepad", "记事本"],
+    "winword": ["word", "winword", "wps"],
+    "word": ["word", "winword", "wps"],
+    "excel": ["excel", "wps"],
+    "powerpnt": ["powerpoint", "powerpnt", "wps", "演示"],
+    "ppt": ["powerpoint", "powerpnt", "wps", "演示"],
+    "powerpoint": ["powerpoint", "powerpnt", "wps", "演示"],
+    "chrome": ["chrome", "google chrome"],
+    "edge": ["edge", "microsoft edge"],
+    "vscode": ["visual studio code", "code"],
+}
+
+
+def _app_search_tokens(raw_name: str) -> list[str]:
+    key = (raw_name or "").strip().lower()
+    for suffix in ("客户端", "软件", "应用", "程序", ".exe"):
+        if key.endswith(suffix) and len(key) > len(suffix):
+            key = key[: -len(suffix)].strip()
+    if not key:
+        return []
+    tokens = list(_APP_TOKEN_ALIASES.get(key, [key]))
+    if key not in tokens:
+        tokens.insert(0, key)
+    return [t for t in tokens if t]
+
+
 def focus_windows_app_window(app_name: str) -> bool:
     """Bring an already-running top-level window matching app_name to the foreground (Windows)."""
     if sys.platform != "win32":
@@ -437,6 +469,7 @@ class SteppedEngine:
         opened_targets: set[str] = set()
         consecutive_errors = 0
         stagnant_steps = 0
+        rejected_premature_done = False
         last_click: tuple[float, float] | None = None
         last_ai_cursor_pos: tuple[int, int] | None = None
 
@@ -617,6 +650,19 @@ class SteppedEngine:
                         return RunResult("stopped", msg, tracker.snapshot)
 
                     if action.type == ActionType.DONE:
+                        if (
+                            mode == RunMode.AUTO
+                            and stagnant_steps >= 1
+                            and not rejected_premature_done
+                            and tracker.snapshot.steps >= 1
+                        ):
+                            rejected_premature_done = True
+                            history.append(
+                                "[自检拦截] 上一步执行后屏幕画面几乎没有变化，说明刚才的操作并未真正生效。"
+                                "请勿假装完成，请重新核对截图并用更可靠的方式完成任务。"
+                            )
+                            self._emit_status("检测到画面未变化，要求模型重新核验...", tracker)
+                            break
                         msg = action.text or plan.thought or "任务已完成"
                         learned = False
                         if mode == RunMode.AUTO and executed_steps and not self._stop_event.is_set():

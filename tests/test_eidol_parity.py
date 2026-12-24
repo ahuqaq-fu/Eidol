@@ -193,11 +193,24 @@ class TestSkydiveParityUpgrades(unittest.TestCase):
                 self.assertIn("xl/worksheets/sheet1.xml", zf.namelist())
                 self.assertIn("小明", zf.read("xl/worksheets/sheet1.xml").decode("utf-8"))
             with zipfile.ZipFile(pptx) as zf:
-                self.assertIn("ppt/slides/slide1.xml", zf.namelist())
-                self.assertIn("ppt/slides/slide2.xml", zf.namelist())
+                names = set(zf.namelist())
+                self.assertIn("ppt/slides/slide1.xml", names)
+                self.assertIn("ppt/slides/slide2.xml", names)
+                self.assertIn("ppt/slideMasters/slideMaster1.xml", names)
+                self.assertIn("ppt/slideLayouts/slideLayout1.xml", names)
+                self.assertIn("ppt/slides/_rels/slide1.xml.rels", names)
             self.assertTrue(csvf.read_bytes().startswith(b"\xef\xbb\xbf"))
             self.assertIn('charset="utf-8"', htmlf.read_text(encoding="utf-8"))
             self.assertIn('"name": "Eidol"', jsonf.read_text(encoding="utf-8"))
+
+        # Regression checks for _app_search_tokens & multiline JSON control chars
+        from eidol.core.engine import _app_search_tokens
+        from eidol.core.protocol import parse_action_payload
+
+        self.assertIn("powerpoint", _app_search_tokens("powerpnt"))
+        raw_multiline = '{"thought":"换行\n测试","actions":[{"type":"done","text":"第一行\n第二行"}]}'
+        plan = parse_action_payload(raw_multiline)
+        self.assertIn("第二行", plan.actions[0].text)
 
 
 if __name__ == "__main__":
