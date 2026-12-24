@@ -31,7 +31,7 @@ class ProviderStatus:
     @property
     def dropdown_label(self) -> str:
         mark = "✓" if self.available else "○"
-        return f"{mark} {self.title} [{self.badge}]"
+        return f"{mark} {self.title} · {self.badge}"
 
 
 def _which_cli(tool: str) -> str | None:
@@ -163,9 +163,9 @@ def detect_available_providers(cfg: AppConfig) -> list[ProviderStatus]:
                 available=logged_in,
                 badge=plan_desc if logged_in else "未登录",
                 quota_note=(
-                    f"走本机 {plan_desc} 额度，0 API 费；已打通同任务多轮连续记忆。"
+                    f"使用本机 {plan_desc} 额度，无额外 API 费用。"
                     if logged_in
-                    else "已装 Codex CLI 但未登录，请在终端运行 codex login 绑定你的 ChatGPT Plus/Pro 账号。"
+                    else "已安装 Codex CLI 但未登录，请在终端运行 codex login 绑定账号。"
                 ),
             )
         )
@@ -190,9 +190,9 @@ def detect_available_providers(cfg: AppConfig) -> list[ProviderStatus]:
                 available=logged_in,
                 badge="Google Pro/Ultra 订阅" if logged_in else "未登录",
                 quota_note=(
-                    f"走本机 {plan_desc} 额度，0 API 费；已打通同任务多轮连续记忆。"
+                    f"使用本机 {plan_desc} 额度，无额外 API 费用。"
                     if logged_in
-                    else "已装 Gemini CLI 但未登录，请在终端运行 gemini 登录你的 Google Pro / Ultra 账号。"
+                    else "已安装 Gemini CLI 但未登录，请在终端运行 gemini 登录账号。"
                 ),
             )
         )
@@ -217,9 +217,9 @@ def detect_available_providers(cfg: AppConfig) -> list[ProviderStatus]:
                 available=logged_in,
                 badge=plan_desc if logged_in else "未登录",
                 quota_note=(
-                    f"走本机 {plan_desc} 额度，0 API 费；已打通同任务多轮连续记忆。"
+                    f"使用本机 {plan_desc} 额度，无额外 API 费用。"
                     if logged_in
-                    else "已装 Claude CLI 但未登录，请在终端运行 claude 登录你的 Claude Pro / Max 账号。"
+                    else "已安装 Claude CLI 但未登录，请在终端运行 claude 登录账号。"
                 ),
             )
         )
@@ -242,7 +242,7 @@ def detect_available_providers(cfg: AppConfig) -> list[ProviderStatus]:
                 title="本机 Antigravity CLI",
                 available=True,
                 badge="Antigravity 订阅",
-                quota_note="走本机 Antigravity 客户端登录的 Google / AI Ultra / Pro 订阅额度，0 API 费。",
+                quota_note="使用本机 Antigravity 客户端登录的订阅额度，无额外 API 费用。",
             )
         )
     else:
@@ -265,9 +265,9 @@ def detect_available_providers(cfg: AppConfig) -> list[ProviderStatus]:
             available=has_gemini_key,
             badge="API Key 极速 · 已配置" if has_gemini_key else "未填 Key",
             quota_note=(
-                "走 Google AI Studio API Key（免费层有日限额，超额自动降级 Flash-Lite；1~2.5秒/步，已打通多轮记忆）。"
+                "使用 Google AI Studio API Key，免费层有日限额，超额自动切换 Flash-Lite。"
                 if has_gemini_key
-                else "未配置 GEMINI_API_KEY：点右上角“密钥保险箱”填入 Google AI Studio 免费 Key 即可 1~2 秒极速响应。"
+                else "点击右上角“密钥”填入 Google AI Studio API Key 即可使用。"
             ),
             detected_model="gemini-3-flash-preview",
         )
@@ -279,9 +279,9 @@ def detect_available_providers(cfg: AppConfig) -> list[ProviderStatus]:
             available=has_gemini_key,
             badge="API Key 1秒极速 · 已配置" if has_gemini_key else "未填 Key",
             quota_note=(
-                "走 Google AI Studio API Key，1 秒级极速响应、免费额度更宽松，已打通多轮记忆。"
+                "使用 Google AI Studio API Key，低延迟轻量模型。"
                 if has_gemini_key
-                else "未配置 GEMINI_API_KEY：在“密钥保险箱”填入免费 Key 即可使用。"
+                else "点击右上角“密钥”填入 Google AI Studio API Key 即可使用。"
             ),
             detected_model="gemini-3.1-flash-lite-preview",
         )
@@ -289,14 +289,14 @@ def detect_available_providers(cfg: AppConfig) -> list[ProviderStatus]:
 
     # 6) Mainstream cloud API providers (Qwen / Doubao / DeepSeek / Zhipu GLM / Kimi / OpenAI / OpenRouter / Custom)
     cloud_specs = [
-        ("qwen_dashscope", "通义千问 (阿里云百炼)", "DASHSCOPE_API_KEY", "qwen-vl-max", "走阿里云百炼 API 余额（推荐 qwen-vl-max 视觉模型，已打通多轮记忆）。"),
-        ("doubao_ark", "豆包 (火山方舟)", "ARK_API_KEY", "doubao-1-5-vision-pro-32k-250115", "走火山方舟 API 余额（可填视觉模型名或推理接入点 ep-xxx，已打通多轮记忆）。"),
-        ("deepseek", "DeepSeek", "DEEPSEEK_API_KEY", "deepseek-chat", "走 DeepSeek API 余额（纯文本端点自动结合 UIA + Windows 原生 OCR 坐标精准操控）。"),
-        ("zhipu_glm", "智谱 GLM", "ZHIPU_API_KEY", "glm-4v-plus", "走智谱开放平台 API 余额（推荐 glm-4v-plus 视觉模型，已打通多轮记忆）。"),
-        ("kimi_moonshot", "Kimi (月之暗面)", "MOONSHOT_API_KEY", "moonshot-v1-8k-vision-preview", "走月之暗面 API 余额（支持视觉看屏与多轮记忆）。"),
-        ("openai_api", "OpenAI GPT (官方 API)", "OPENAI_API_KEY", "gpt-4.1", "走 OpenAI 官方 API 按量计费（推荐 gpt-4.1 / gpt-4o，已打通多轮记忆）。"),
-        ("openrouter", "OpenRouter / 硅基流动等中转", "OPENROUTER_API_KEY", "openai/gpt-4o", "走 OpenRouter 或第三方聚合 API，可自定义 Base URL 与任意视觉模型。"),
-        ("openai_compat", "自定义 OpenAI 兼容接口", "OPENAI_COMPAT_API_KEY", "qwen-vl-max", "自定义任意兼容 OpenAI 协议的接口地址与模型名。"),
+        ("qwen_dashscope", "通义千问", "DASHSCOPE_API_KEY", "qwen-vl-max", "使用阿里云百炼 API 余额计费，默认模型 qwen-vl-max。"),
+        ("doubao_ark", "豆包", "ARK_API_KEY", "doubao-1-5-vision-pro-32k-250115", "使用火山方舟 API 余额计费，支持视觉模型名或接入点 ID。"),
+        ("deepseek", "DeepSeek", "DEEPSEEK_API_KEY", "deepseek-chat", "使用 DeepSeek API 余额计费，结合系统控件与本地 OCR 定位。"),
+        ("zhipu_glm", "智谱 GLM", "ZHIPU_API_KEY", "glm-4v-plus", "使用智谱开放平台 API 余额计费，默认模型 glm-4v-plus。"),
+        ("kimi_moonshot", "Kimi", "MOONSHOT_API_KEY", "moonshot-v1-8k-vision-preview", "使用月之暗面 API 余额计费。"),
+        ("openai_api", "OpenAI GPT", "OPENAI_API_KEY", "gpt-4.1", "使用 OpenAI 官方 API 余额计费，默认模型 gpt-4.1。"),
+        ("openrouter", "OpenRouter", "OPENROUTER_API_KEY", "openai/gpt-4o", "使用 OpenRouter 或聚合中转 API 余额计费，可自定义地址与模型。"),
+        ("openai_compat", "自定义兼容接口", "OPENAI_COMPAT_API_KEY", "qwen-vl-max", "使用自定义 OpenAI 兼容协议接口地址与模型。"),
     ]
     for pkey, title, secret_name, default_model, note_ready in cloud_specs:
         has_key = bool(get_secret(secret_name))
@@ -306,11 +306,11 @@ def detect_available_providers(cfg: AppConfig) -> list[ProviderStatus]:
                 key=pkey,
                 title=title,
                 available=has_key,
-                badge="API · 已配置" if has_key else "未填 Key",
+                badge="已配置" if has_key else "未填 Key",
                 quota_note=(
                     note_ready
                     if has_key
-                    else f"点右上角“密钥”填入 {title} 的 API Key 即可使用（官方地址已预设，无需手动查文档）。"
+                    else f"点击右上角“密钥”填入 {title} 的 API Key 即可使用，官方地址已预设。"
                 ),
                 detected_model=pcfg.model if (pcfg and pcfg.model) else default_model,
             )
@@ -327,7 +327,7 @@ def detect_available_providers(cfg: AppConfig) -> list[ProviderStatus]:
                 title="本地 Ollama",
                 available=True,
                 badge=f"离线免费 · {len(ol_models)}个模型",
-                quota_note=f"检测到本机 Ollama 在线（推荐模型：{best_ol}），100% 本地显卡运行，完全免费且隐私不出机，已打通多轮记忆。",
+                quota_note=f"本机 Ollama 在线，推荐模型 {best_ol}，本地显卡离线免费运行。",
                 detected_model=best_ol,
             )
         )

@@ -116,15 +116,18 @@ QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {
     background-color: rgba(14, 20, 34, 225);
 }
 QComboBox::drop-down {
-    border: none;
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
     width: 24px;
+    border: none;
 }
 QComboBox::down-arrow {
-    image: none;
+    width: 0px;
+    height: 0px;
     border-left: 4px solid transparent;
     border-right: 4px solid transparent;
     border-top: 5px solid #94a3b8;
-    margin-right: 8px;
+    margin-right: 6px;
 }
 QComboBox QAbstractItemView {
     background-color: #101626;
@@ -292,14 +295,14 @@ class _UiSignals(QObject):
 
 _SECRET_FIELDS: list[tuple[str, str, str]] = [
     ("GEMINI_API_KEY", "Google Gemini", "Google AI Studio API Key"),
-    ("DASHSCOPE_API_KEY", "通义千问 (阿里云百炼)", "阿里云百炼 DashScope API Key"),
-    ("ARK_API_KEY", "豆包 (火山方舟)", "火山方舟 Ark API Key"),
+    ("DASHSCOPE_API_KEY", "通义千问", "阿里云百炼 API Key"),
+    ("ARK_API_KEY", "豆包", "火山方舟 API Key"),
     ("DEEPSEEK_API_KEY", "DeepSeek", "DeepSeek API Key"),
     ("ZHIPU_API_KEY", "智谱 GLM", "智谱开放平台 API Key"),
-    ("MOONSHOT_API_KEY", "Kimi (月之暗面)", "Moonshot API Key"),
-    ("OPENAI_API_KEY", "OpenAI (GPT)", "OpenAI 官方 API Key"),
-    ("OPENROUTER_API_KEY", "OpenRouter / 聚合中转", "OpenRouter 或中转站 API Key"),
-    ("OPENAI_COMPAT_API_KEY", "自定义 OpenAI 兼容", "其他兼容 OpenAI 协议的 API Key"),
+    ("MOONSHOT_API_KEY", "Kimi", "月之暗面 API Key"),
+    ("OPENAI_API_KEY", "OpenAI GPT", "OpenAI API Key"),
+    ("OPENROUTER_API_KEY", "OpenRouter", "OpenRouter 或中转 API Key"),
+    ("OPENAI_COMPAT_API_KEY", "自定义兼容接口", "OpenAI 兼容 API Key"),
 ]
 
 
@@ -337,7 +340,7 @@ class SecretDialog(QDialog):
             edit = QLineEdit()
             edit.setEchoMode(QLineEdit.EchoMode.Password)
             edit.setPlaceholderText(
-                "已配置（留空保持不变）" if get_secret(secret_name) else f"输入 {placeholder}"
+                "已配置，留空保持不变" if get_secret(secret_name) else f"输入 {placeholder}"
             )
             self._edits[secret_name] = edit
             form.addRow(label, edit)
@@ -564,9 +567,9 @@ class MinimalConsoleWindow(QMainWindow):
             "QMenu::item { padding: 6px 16px; border-radius: 6px; }"
             "QMenu::item:selected { background-color: rgba(56,189,248,65); }"
         )
-        self._act_style_core = QAction("极光光核（悬浮球）", self, checkable=True)
-        self._act_style_wing = QAction("极光飞翼（悬浮球）", self, checkable=True)
-        self._act_style_classic = QAction("关闭悬浮球（使用经典悬浮条）", self, checkable=True)
+        self._act_style_core = QAction("极光光核", self, checkable=True)
+        self._act_style_wing = QAction("极光飞翼", self, checkable=True)
+        self._act_style_classic = QAction("经典悬浮条", self, checkable=True)
         self._act_style_hide = QAction("隐藏悬浮窗", self, checkable=True)
         self._act_style_core.triggered.connect(lambda: self._apply_floating_mode("aurora_core"))
         self._act_style_wing.triggered.connect(lambda: self._apply_floating_mode("winged_pet"))
@@ -594,8 +597,8 @@ class MinimalConsoleWindow(QMainWindow):
 
         grid.addWidget(QLabel("执行模式"), 0, 4)
         self.mode_combo = QComboBox()
-        self.mode_combo.addItem("自动操控 (不画框)", "auto")
-        self.mode_combo.addItem("教学指引 (透明画框)", "guide")
+        self.mode_combo.addItem("自动操控", "auto")
+        self.mode_combo.addItem("教学指引", "guide")
         idx = self.mode_combo.findData(self.cfg.mode)
         if idx >= 0:
             self.mode_combo.setCurrentIndex(idx)
@@ -670,7 +673,7 @@ class MinimalConsoleWindow(QMainWindow):
         row3.setSpacing(8)
         self.instruction_input = QLineEdit()
         self.instruction_input.setObjectName("instructionInput")
-        self.instruction_input.setPlaceholderText("输入指令回车即执行，例如：打开哔哩哔哩播一首歌（随时喊“停止”或双击 Esc 急停）")
+        self.instruction_input.setPlaceholderText("输入指令回车即执行，随时喊“停止”或双击 Esc 急停")
         self.instruction_input.returnPressed.connect(self._start_task)
         row3.addWidget(self.instruction_input, 1)
 
