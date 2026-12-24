@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import random
 import subprocess
 import sys
 import threading
@@ -39,6 +40,9 @@ class LocalVoiceSpeaker:
         self.pipeline_dir = pipeline_dir or (Path(env_pipe) if env_pipe else None)
         self._lock = threading.Lock()
         self._proc: subprocess.Popen[bytes] | None = None
+        self._rng = random.Random()
+        self._shuffle_bags: dict[str, list[Path]] = {}
+        self._last_played: dict[str, Path] = {}
 
     def stop(self) -> None:
         if winsound is not None:
@@ -75,11 +79,29 @@ class LocalVoiceSpeaker:
         by_hash = self.cache_dir / f"txt_{h}.wav"
         if by_hash.exists():
             return by_hash
-        # 2) Pre-rendered event voice clip (done / stopped / error / confirm / ack)
+        # 2) Pre-rendered event voice clips with pseudo-random non-repeating rotation
+        #    Supports both `{tag}.wav` and multi-variant `{tag}_*.wav`
         if event_tag:
-            by_tag = self.cache_dir / f"{event_tag}.wav"
-            if by_tag.exists():
-                return by_tag
+            candidates: list[Path] = []
+            primary = self.cache_dir / f"{event_tag}.wav"
+            if primary.exists():
+                candidates.append(primary)
+            candidates.extend(sorted(self.cache_dir.glob(f"{event_tag}_*.wav")))
+            if not candidates:
+                return None
+            if len(candidates) == 1:
+                return candidates[0]
+            bag = [p for p in self._shuffle_bags.get(event_tag, []) if p in candidates]
+            if not bag:
+                bag = list(candidates)
+                self._rng.shuffle(bag)
+                last = self._last_played.get(event_tag)
+                if last is not None and len(bag) > 1 and bag[0] == last:
+                    bag.append(bag.pop(0))
+            picked = bag.pop(0)
+            self._shuffle_bags[event_tag] = bag
+            self._last_played[event_tag] = picked
+            return picked
         return None
 
     def _speak_sapi(self, clean: str) -> None:
