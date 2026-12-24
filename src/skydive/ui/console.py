@@ -567,9 +567,9 @@ class MinimalConsoleWindow(QMainWindow):
             "QMenu::item { padding: 6px 16px; border-radius: 6px; }"
             "QMenu::item:selected { background-color: rgba(56,189,248,65); }"
         )
-        self._act_style_core = QAction("极光光核", self, checkable=True)
-        self._act_style_wing = QAction("极光飞翼", self, checkable=True)
-        self._act_style_classic = QAction("经典悬浮条", self, checkable=True)
+        self._act_style_core = QAction("动态光环", self, checkable=True)
+        self._act_style_wing = QAction("卡通助手", self, checkable=True)
+        self._act_style_classic = QAction("简约悬浮条", self, checkable=True)
         self._act_style_hide = QAction("隐藏悬浮窗", self, checkable=True)
         self._act_style_core.triggered.connect(lambda: self._apply_floating_mode("aurora_core"))
         self._act_style_wing.triggered.connect(lambda: self._apply_floating_mode("winged_pet"))

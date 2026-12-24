@@ -612,7 +612,7 @@ class FloatingControlBar(QWidget):
 
         # 1) Always-visible lively cartoon mascot orb
         self.orb = _MascotOrbWidget(self)
-        self.orb.setToolTip("左键点一下呼出快捷按钮；右键秒切「极光光核 / 极光飞翼」形象；按住可拖动")
+        self.orb.setToolTip("左键呼出快捷按钮；右键切换「动态光环 / 卡通助手」；按住可拖动")
         root_row.addWidget(self.orb, 0, Qt.AlignmentFlag.AlignTop)
 
         # Right side container: holds EITHER the sleek speech bubble OR the auto-retracting toolbar
@@ -1036,7 +1036,7 @@ class FloatingControlBar(QWidget):
                 new_style = "winged_pet" if self.orb._style == "aurora_core" else "aurora_core"
                 self.orb.set_style(new_style)
                 self.style_toggled.emit(new_style)
-                label = "已切换：极光飞翼" if new_style == "winged_pet" else "已切换：极光光核"
+                label = "已切换：卡通助手" if new_style == "winged_pet" else "已切换：动态光环"
                 self._show_speech_bubble("", label, auto_hide_ms=1800)
         elif event.button() == Qt.MouseButton.LeftButton:
             if self._dragged:
